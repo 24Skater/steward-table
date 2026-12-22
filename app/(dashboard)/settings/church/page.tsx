@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { PLATFORM_ROOT_DOMAIN } from "@/lib/platform-domain";
+import { platformClient } from "@/lib/platform/entitlements";
 import { can } from "@/lib/rbac/can";
 import { redirect } from "next/navigation";
 
@@ -68,6 +69,7 @@ export default async function ChurchSettingsPage() {
             </div>
             <ChurchSettingsForm
               rootDomain={PLATFORM_ROOT_DOMAIN}
+              slugLocked={platformClient() !== null}
               church={{
                 id: church.id,
                 name: church.name,

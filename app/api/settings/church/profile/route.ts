@@ -1,17 +1,15 @@
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { platformClient } from "@/lib/platform/entitlements";
 import { can } from "@/lib/rbac/can";
+import { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 const putSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
-  slug: z
-    .string()
-    .min(1, "Slug is required")
-    .max(63)
-    .regex(/^[a-z0-9-]+$/, "Slug may only contain lowercase letters, numbers, and hyphens"),
+  slug: z.string().min(1, "Slug is required"),
   timezone: z.string().min(1),
   legalName: z.string().max(200).nullable().optional(),
   logoUrl: z.string().url().nullable().optional(),
@@ -26,6 +24,37 @@ const putSchema = z.object({
   smsEnabled: z.boolean().optional(),
   locale: z.enum(["EN", "ES"]).optional(),
 });
+
+// Checked only for a new address, so a church with an unusual one can still save.
+const newSlugSchema = z
+  .string()
+  .max(63)
+  .regex(/^[a-z0-9-]+$/, "Slug may only contain lowercase letters, numbers, and hyphens");
+
+async function refuseSlugChange(churchId: string, slug: string): Promise<NextResponse | null> {
+  const current = await db.church.findUnique({ where: { id: churchId }, select: { slug: true } });
+  if (current?.slug === slug) return null;
+
+  // With a console, the address is shared by every app and only the console knows who owns it.
+  if (platformClient()) {
+    return NextResponse.json(
+      { error: "Your web address was chosen at signup and cannot be changed here." },
+      { status: 409 },
+    );
+  }
+
+  const format = newSlugSchema.safeParse(slug);
+  if (format.success) return null;
+  return NextResponse.json({ error: format.error.issues[0]?.message }, { status: 422 });
+}
+
+function isSlugTaken(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002" &&
+    String(error.meta?.target).includes("slug")
+  );
+}
 
 export async function PUT(req: NextRequest) {
   const session = await auth();
@@ -76,7 +105,10 @@ export async function PUT(req: NextRequest) {
     locale,
   } = parsed.data;
 
-  const [updatedChurch] = await Promise.all([
+  const refusal = await refuseSlugChange(membership.churchId, slug);
+  if (refusal) return refusal;
+
+  const writes = db.$transaction([
     db.church.update({
       where: { id: membership.churchId },
       data: {
@@ -121,5 +153,12 @@ export async function PUT(req: NextRequest) {
     }),
   ]);
 
-  return NextResponse.json({ success: true, church: updatedChurch });
+  try {
+    const [updatedChurch] = await writes;
+    return NextResponse.json({ success: true, church: updatedChurch });
+  } catch (error) {
+    // The unique index decides, so two requests for one address cannot both win.
+    if (!isSlugTaken(error)) throw error;
+    return NextResponse.json({ error: "That URL is already taken" }, { status: 409 });
+  }
 }
