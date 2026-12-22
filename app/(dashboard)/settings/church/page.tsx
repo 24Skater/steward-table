@@ -3,6 +3,7 @@ import { ChurchSettingsForm } from "@/components/settings/church-settings-form";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { PLATFORM_ROOT_DOMAIN } from "@/lib/platform-domain";
 import { can } from "@/lib/rbac/can";
 import { redirect } from "next/navigation";
 
@@ -66,6 +67,7 @@ export default async function ChurchSettingsPage() {
               <p className="text-sm text-slate-500 mt-0.5">Basic information about your church.</p>
             </div>
             <ChurchSettingsForm
+              rootDomain={PLATFORM_ROOT_DOMAIN}
               church={{
                 id: church.id,
                 name: church.name,

@@ -18,6 +18,7 @@ const TIMEZONES = [
 ];
 
 interface ChurchSettingsFormProps {
+  rootDomain: string;
   church: {
     id: string;
     name: string;
@@ -38,7 +39,7 @@ interface ChurchSettingsFormProps {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
-export function ChurchSettingsForm({ church, settings }: ChurchSettingsFormProps) {
+export function ChurchSettingsForm({ rootDomain, church, settings }: ChurchSettingsFormProps) {
   const [name, setName] = useState(church.name);
   const [slug, setSlug] = useState(church.slug);
   const [timezone, setTimezone] = useState(church.timezone);
@@ -174,7 +175,8 @@ export function ChurchSettingsForm({ church, settings }: ChurchSettingsFormProps
           </p>
         )}
         <p className="text-xs text-slate-500">
-          Your storefront URL: <span className="font-mono">{slug ? tenantHost(slug) : "…"}</span>
+          Your storefront URL:{" "}
+          <span className="font-mono">{slug ? tenantHost(slug, rootDomain) : "…"}</span>
         </p>
       </div>
 

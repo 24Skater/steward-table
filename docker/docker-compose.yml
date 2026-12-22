@@ -12,7 +12,7 @@ name: steward-table
 x-app-env: &app-env
   DATABASE_URL: postgresql://postgres:postgres@postgres:5432/steward_table
   NEXTAUTH_URL: http://localhost:3001
-  NEXT_PUBLIC_APP_URL: http://localhost:3001
+  APP_URL: http://localhost:3001
   # Dev-only placeholder so the app boots out of the box. Generate a real one
   # (`openssl rand -base64 32`) for anything exposed to a network.
   NEXTAUTH_SECRET: dev-insecure-nextauth-secret-change-me-0000000000
@@ -101,7 +101,7 @@ services:
       STORAGE_ACCESS_KEY: *storage-access
       STORAGE_SECRET_KEY: *storage-secret
       STORAGE_BUCKET: *storage-bucket
-      NEXT_PUBLIC_APP_URL: http://localhost:3001
+      APP_URL: http://localhost:3001
     command: node scripts/storage-init.mjs
     depends_on:
       storage:
@@ -109,15 +109,15 @@ services:
     restart: "no"
 
   # One-off: apply Prisma migrations, then exit. The runner image is a Next.js
-  # standalone bundle with no Prisma CLI, so this uses the `builder` stage.
+  # standalone bundle with no Prisma CLI, so this uses the `migrate` stage, the
+  # one published as steward-table-migrate.
   migrate:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-      target: builder
+      target: migrate
     env_file: *app-envfile
     environment: *app-env
-    command: sh -c "node_modules/.bin/prisma migrate deploy --schema prisma/schema"
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,5 +1,6 @@
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 import { auth } from "@/lib/auth";
+import { PLATFORM_ROOT_DOMAIN } from "@/lib/platform-domain";
 import { redirect } from "next/navigation";
 
 export default async function OnboardingPage() {
@@ -18,5 +19,5 @@ export default async function OnboardingPage() {
 
   const displayName = session.user.name ?? "";
 
-  return <OnboardingWizard initialDisplayName={displayName} />;
+  return <OnboardingWizard rootDomain={PLATFORM_ROOT_DOMAIN} initialDisplayName={displayName} />;
 }

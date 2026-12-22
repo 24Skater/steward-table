@@ -45,7 +45,8 @@ export default async function BillingRequiredPage({
   const { reason } = await searchParams;
   const message = MESSAGES[isReason(reason) ? reason : "not_subscribed"];
 
-  const consoleUrl = process.env.NEXT_PUBLIC_PLATFORM_CONSOLE_URL;
+  const consoleUrl =
+    process.env.PLATFORM_CONSOLE_URL || process.env.NEXT_PUBLIC_PLATFORM_CONSOLE_URL;
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-50 px-6">

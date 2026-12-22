@@ -1,7 +1,8 @@
-# Publish the container image when a version tag is pushed.
+# Publish the container images when a version tag is pushed.
 #
-# So an operator can `pull` rather than `build`. The image is published to GHCR
-# as ghcr.io/<owner>/steward-table.
+# So an operator can `pull` rather than `build`. Two images go to GHCR:
+# ghcr.io/<owner>/steward-table, the app, and
+# ghcr.io/<owner>/steward-table-migrate, which applies database migrations.
 #
 #   git tag -a v0.1.0 -m "Steward Table 0.1.0"
 #   git push origin v0.1.0
@@ -52,9 +53,16 @@ jobs:
           fi
 
   images:
-    name: Build and push the image
+    name: Build and push ${{ matrix.target }}
     needs: verify
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - target: runner
+            suffix: ''
+          - target: migrate
+            suffix: -migrate
     # packages: write is granted to this job only, the one that pushes.
     permissions:
       contents: read
@@ -82,7 +90,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ steps.name.outputs.repo }}
+          images: ghcr.io/${{ steps.name.outputs.repo }}${{ matrix.suffix }}
           # Pre-releases (v1.0.0-rc.1) get only the full version tag: the action
           # does not emit a major.minor tag for them, and `latest` is disabled
           # by the contains() check, so a candidate never moves a floating tag.
@@ -96,9 +104,10 @@ jobs:
         with:
           context: .
           file: ./docker/Dockerfile
+          target: ${{ matrix.target }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
