@@ -44,7 +44,7 @@ webhooks, which have no session to scope by. Each now says so.
 ## Hostnames
 
 No production domain appears in source. Every host, storefront URL and default
-email sender derives from `NEXT_PUBLIC_PLATFORM_ROOT_DOMAIN` through
+email sender derives from `PLATFORM_ROOT_DOMAIN` through
 `lib/platform-domain.ts`:
 
 | Value                              | Derived from                             |
@@ -56,8 +56,13 @@ email sender derives from `NEXT_PUBLIC_PLATFORM_ROOT_DOMAIN` through
 
 In local development the root is `localhost:3000`, the app host collapses to the
 bare root, and storefronts fall back to the path-prefixed route the middleware
-rewrites to. `NEXT_PUBLIC_APP_URL` still overrides the base URL for preview
-deployments and tunnels.
+rewrites to. `APP_URL` still overrides the base URL for preview deployments and
+tunnels.
+
+These are read when the server runs, not when the app is built, so one published
+image serves any installation. A client component cannot read them: its server
+parent passes the value down as a prop. The older `NEXT_PUBLIC_` names work as a
+fallback.
 
 Add new derivations to `lib/platform-domain.ts`. Do not reach for the
 environment variable directly, and do not reintroduce a literal domain.

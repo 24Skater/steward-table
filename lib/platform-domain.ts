@@ -5,9 +5,12 @@
  * from a single configured root domain. Nothing here may hardcode a production
  * domain - the platform root is a deployment decision, not a source constant.
  *
- * Set `NEXT_PUBLIC_PLATFORM_ROOT_DOMAIN` (e.g. the platform root, "example.org"). It is
- * NEXT_PUBLIC_ because client components render tenant hostnames during
- * onboarding and in settings.
+ * Set `PLATFORM_ROOT_DOMAIN` (e.g. the platform root, "example.org"). It is read
+ * when the server runs, so one published image serves any installation. Client
+ * components cannot read it: their server parent passes it down as a prop.
+ *
+ * The NEXT_PUBLIC_ names still work. Next.js inlines those at build time if they
+ * are set then, which is why the plain name is always read first.
  */
 
 /** This app's slot in the platform host scheme. */
@@ -22,7 +25,10 @@ const PORT_SUFFIX = /:[0-9]+$/;
  * Platform root domain without protocol or leading dot, optionally with a port
  * in development. Example: "example.org" or "localhost:3000".
  */
-export const PLATFORM_ROOT_DOMAIN = process.env.NEXT_PUBLIC_PLATFORM_ROOT_DOMAIN ?? DEV_ROOT_DOMAIN;
+export const PLATFORM_ROOT_DOMAIN =
+  process.env.PLATFORM_ROOT_DOMAIN ||
+  process.env.NEXT_PUBLIC_PLATFORM_ROOT_DOMAIN ||
+  DEV_ROOT_DOMAIN;
 
 function isLocalRoot(root: string): boolean {
   return root.startsWith("localhost") || root.startsWith("127.0.0.1");
@@ -48,11 +54,15 @@ export function tenantHost(slug: string, root: string = PLATFORM_ROOT_DOMAIN): s
 }
 
 /**
- * Absolute base URL of the admin app. An explicit NEXT_PUBLIC_APP_URL wins so
- * preview deployments and tunnels keep working.
+ * Absolute base URL of the admin app. An explicit APP_URL wins so preview
+ * deployments and tunnels keep working.
  */
 export function appBaseUrl(root: string = PLATFORM_ROOT_DOMAIN): string {
-  return process.env.NEXT_PUBLIC_APP_URL ?? `${platformProtocol(root)}://${appHost(root)}`;
+  return (
+    process.env.APP_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    `${platformProtocol(root)}://${appHost(root)}`
+  );
 }
 
 /**

@@ -15,7 +15,7 @@ const env = {
   accessKeyId: process.env.STORAGE_ACCESS_KEY,
   secretAccessKey: process.env.STORAGE_SECRET_KEY,
   bucket: process.env.STORAGE_BUCKET,
-  appUrl: process.env.NEXT_PUBLIC_APP_URL,
+  appUrl: process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL,
 };
 
 const missing = Object.entries(env)

@@ -133,6 +133,14 @@ docker compose -f docker/docker-compose.yml --profile demo up -d --build
 Migrations run on their own: the `migrate` service applies them and the app
 waits for it before starting.
 
+**Published images.** Pushing a version tag (`git tag -a v0.1.0 -m "Steward Table 0.1.0"` then `git push origin v0.1.0`) publishes two images, `ghcr.io/24skater/steward-table:0.1.0` and `ghcr.io/24skater/steward-table-migrate:0.1.0`. The app image does not run migrations; run the matching migrate image first, on every upgrade:
+
+```bash
+docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-table-migrate:0.1.0
+```
+
+Nothing about your address is built into the app image. Set `PLATFORM_ROOT_DOMAIN`, `NEXTAUTH_URL` and the rest of [Configuration](#configuration) on the container.
+
 <details>
 <summary>Start empty instead, or run it without Docker</summary>
 
@@ -181,6 +189,8 @@ whether the app works.
 | `DATABASE_URL` | yes | — | PostgreSQL 16 connection string |
 | `NEXTAUTH_SECRET` | yes | — | Session signing key — `openssl rand -base64 32` |
 | `NEXTAUTH_URL` | yes | — | The app's own public URL |
+| `PLATFORM_ROOT_DOMAIN` | in production | `localhost:3000` | Root domain for app and storefront hosts and email senders |
+| `APP_URL` | no | derived from the root domain | Overrides the app's base URL, for previews and tunnels |
 | `AUTH_TRUST_HOST` | on CI | `true` | Required behind a proxy and on CI runners |
 | `ENCRYPTION_KEY` | for Stripe | — | AES-256-GCM key for stored church API keys |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | no | — | Google sign-in |
