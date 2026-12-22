@@ -133,6 +133,8 @@ docker compose -f docker/docker-compose.yml --profile demo up -d --build
 Migrations run on their own: the `migrate` service applies them and the app
 waits for it before starting.
 
+**Published image.** Pushing a version tag (`git tag -a v0.1.0 -m "Steward Table 0.1.0"` then `git push origin v0.1.0`) publishes `ghcr.io/24skater/steward-table:0.1.0`. Pull it with `docker pull ghcr.io/24skater/steward-table:0.1.0`. The image does not run migrations: its runner stage has no Prisma CLI, so apply them with the `migrate` service above, which builds from the `builder` stage.
+
 <details>
 <summary>Start empty instead, or run it without Docker</summary>
 
