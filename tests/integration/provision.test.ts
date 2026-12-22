@@ -71,6 +71,28 @@ describe.skipIf(!process.env.DATABASE_URL)("provisioning against a real database
     expect(await kitchens(org.orgId)).toMatchObject([{ deletedAt }]);
   });
 
+  const statuses = async (body: ReturnType<typeof newOrg>) =>
+    (await Promise.all(Array.from({ length: 8 }, () => provision(body)))).map((res) => res.status);
+
+  it("answers ready to identical calls that arrive together", async () => {
+    const org = newOrg();
+
+    const results = await statuses(org);
+
+    expect(results.filter((status) => status === 201)).toHaveLength(1);
+    expect(results.filter((status) => status === 200)).toHaveLength(7);
+    expect(await kitchens(org.orgId)).toHaveLength(1);
+  });
+
+  it("adds one kitchen when calls for an older church arrive together", async () => {
+    const org = newOrg();
+    await raw.church.create({ data: { id: org.orgId, slug: org.slug, name: "Older" } });
+
+    expect(await statuses(org)).toEqual(Array(8).fill(200));
+
+    expect(await kitchens(org.orgId)).toHaveLength(1);
+  });
+
   it("creates no church when its kitchen cannot be created", async () => {
     const org = newOrg();
     // A database rule that only this church's kitchen breaks.

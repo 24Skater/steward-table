@@ -39,7 +39,45 @@ const provisionSchema = z.object({
 async function ensureKitchen(churchId: string): Promise<void> {
   // Archived kitchens count: a retry must not undo what somebody removed.
   const where = { churchId, ...({ withDeleted: true } as object) };
-  if ((await db.kitchen.count({ where })) === 0) await createDefaultKitchen(db, churchId);
+  if ((await db.kitchen.count({ where })) > 0) return;
+  try {
+    await createDefaultKitchen(db, churchId);
+  } catch (error) {
+    // A call that arrived together with this one added it first.
+    if (!isUniqueViolation(error)) throw error;
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === "P2002";
+}
+
+/**
+ * The answer for a church that is already there, or null when it is not.
+ *
+ * Reports ready without changing anything that exists: the console may be
+ * retrying after a response it never received, and a retry must not rename a
+ * church somebody has since renamed themselves.
+ */
+async function alreadyProvisioned(orgId: string): Promise<NextResponse | null> {
+  const existing = await db.church.findUnique({ where: { id: orgId }, select: { id: true } });
+  if (!existing) return null;
+
+  await ensureKitchen(existing.id);
+  return NextResponse.json({ state: "ready", churchId: existing.id, created: false });
+}
+
+/** Church and default kitchen together, so neither exists without the other. */
+async function createChurch(id: string, slug: string, name: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    await tx.church.create({
+      // A settings row from the start, so every settings page renders real
+      // defaults rather than having to cope with null on first load.
+      data: { id, slug, name, settings: { create: {} } },
+      select: { id: true },
+    });
+    await createDefaultKitchen(tx, id);
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -71,18 +109,8 @@ export async function POST(req: NextRequest) {
 
   // Church is a global model, so the tenancy guard does not require a churchId
   // here — this is the call that brings the tenant into existence.
-  const existing = await db.church.findUnique({
-    where: { id: orgId },
-    select: { id: true, slug: true },
-  });
-
-  if (existing) {
-    // Already provisioned. Report ready without changing anything that is there:
-    // the console may be retrying after a response it never received, and a retry
-    // must not rename a church somebody has since renamed themselves.
-    await ensureKitchen(existing.id);
-    return NextResponse.json({ state: "ready", churchId: existing.id, created: false });
-  }
+  const done = await alreadyProvisioned(orgId);
+  if (done) return done;
 
   const slugOwner = await db.church.findUnique({
     where: { slug },
@@ -90,6 +118,10 @@ export async function POST(req: NextRequest) {
   });
 
   if (slugOwner) {
+    // An identical call can create the church between the two reads above.
+    const raced = slugOwner.id === orgId ? await alreadyProvisioned(orgId) : null;
+    if (raced) return raced;
+
     // 409, not 500: a permanent condition the console must not retry into.
     // Its classifier fails fast on any 4xx other than 429, which surfaces the
     // collision to the operator instead of burning the retry budget.
@@ -99,21 +131,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const church = await db.$transaction(async (tx) => {
-    const created = await tx.church.create({
-      data: {
-        id: orgId,
-        slug,
-        name: organizationName,
-        // A settings row from the start, so every settings page renders real
-        // defaults rather than having to cope with null on first load.
-        settings: { create: {} },
-      },
-      select: { id: true },
-    });
-    await createDefaultKitchen(tx, created.id);
-    return created;
-  });
+  try {
+    await createChurch(orgId, slug, organizationName);
+  } catch (error) {
+    const raced = isUniqueViolation(error) ? await alreadyProvisioned(orgId) : null;
+    if (!raced) throw error;
+    return raced;
+  }
 
-  return NextResponse.json({ state: "ready", churchId: church.id, created: true }, { status: 201 });
+  return NextResponse.json({ state: "ready", churchId: orgId, created: true }, { status: 201 });
 }
