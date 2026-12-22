@@ -42,9 +42,14 @@ const BOTTOM_ITEMS = [
 
 interface SidebarProps {
   churchName?: string;
+  /** A console is configured, so a POST to a page can be refused. */
+  hosted?: boolean;
 }
 
-export function Sidebar({ churchName }: SidebarProps) {
+const SIGN_OUT_CLASS =
+  "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors min-h-[44px] w-full text-left text-slate-400 hover:text-slate-100 hover:bg-slate-800/60";
+
+export function Sidebar({ churchName, hosted }: SidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -127,15 +132,20 @@ export function Sidebar({ churchName }: SidebarProps) {
         })}
 
         {/* Sign out */}
-        <form action={signOutAction}>
-          <button
-            type="submit"
-            className="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors min-h-[44px] w-full text-left text-slate-400 hover:text-slate-100 hover:bg-slate-800/60"
-          >
+        {hosted ? (
+          // Signing out must work while read-only, so it cannot be a server action here.
+          <a href="/auth/signout?callbackUrl=/auth/sign-in" className={SIGN_OUT_CLASS}>
             <LogOut size={18} strokeWidth={1.75} aria-hidden="true" />
             Sign out
-          </button>
-        </form>
+          </a>
+        ) : (
+          <form action={signOutAction}>
+            <button type="submit" className={SIGN_OUT_CLASS}>
+              <LogOut size={18} strokeWidth={1.75} aria-hidden="true" />
+              Sign out
+            </button>
+          </form>
+        )}
       </div>
     </aside>
   );

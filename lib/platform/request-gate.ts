@@ -68,7 +68,32 @@ const DASHBOARD_PREFIXES = [
   "/drivers",
   "/settings",
   "/reports",
+  "/d",
 ] as const;
+
+/**
+ * Staff sections whose name can also be a church's address: a storefront is
+ * /{slug}/..., so /menu/cart belongs to the church "menu", not to staff.
+ * (/d is too short to be an address.)
+ */
+const SHARED_PREFIXES = [
+  "/menu",
+  "/modifier-groups",
+  "/fundraisers",
+  "/kitchens",
+  "/team",
+  "/deliveries",
+  "/profile",
+] as const;
+
+/** What can follow the address in a storefront URL. */
+const STOREFRONT_SECTIONS = ["menu", "cart", "checkout", "order", "orders", "welcome", "auth"];
+
+function isStaffPage(pathname: string): boolean {
+  if (DASHBOARD_PREFIXES.some((prefix) => isUnder(pathname, prefix))) return true;
+  if (!SHARED_PREFIXES.some((prefix) => isUnder(pathname, prefix))) return false;
+  return !STOREFRONT_SECTIONS.includes(pathname.split("/")[2] ?? "");
+}
 
 /**
  * Prefix match on a path *segment* boundary.
@@ -87,7 +112,7 @@ export function gateFor(pathname: string): GateDecision {
     return { gate: "bypass" };
   }
 
-  if (DASHBOARD_PREFIXES.some((prefix) => isUnder(pathname, prefix))) {
+  if (isStaffPage(pathname)) {
     return { gate: "session-required" };
   }
 
