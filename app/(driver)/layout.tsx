@@ -33,7 +33,7 @@ export default async function DriverLayout({
           {church?.name ?? "Steward · Table"}
         </span>
         <a
-          href="/api/auth/signout"
+          href="/auth/signout?callbackUrl=/auth/sign-in"
           className="text-xs text-slate-500 hover:text-slate-700 underline-offset-2 hover:underline"
         >
           Sign out
