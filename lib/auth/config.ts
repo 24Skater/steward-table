@@ -127,6 +127,8 @@ export const authConfig: NextAuthConfig = {
           roles: true,
           status: true,
         },
+        // Everything takes "the first membership", so two reads must agree on it.
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         // @ts-expect-error _bypassTenancyCheck is custom middleware flag
         _bypassTenancyCheck: true,
       });
