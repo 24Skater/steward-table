@@ -83,6 +83,7 @@ describe("client components", () => {
     const html = renderToStaticMarkup(
       createElement(ChurchSettingsForm, {
         rootDomain: "passed.example",
+        slugLocked: false,
         church: {
           id: "c1",
           name: "Grace",

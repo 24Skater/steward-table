@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { PLATFORM_ROOT_DOMAIN } from "@/lib/platform-domain";
+import { platformClient } from "@/lib/platform/entitlements";
 import { can } from "@/lib/rbac/can";
 import { redirect } from "next/navigation";
 
@@ -24,8 +25,8 @@ export default async function ChurchSettingsPage() {
   if (!result.allowed) redirect("/");
 
   const [church, settings] = await Promise.all([
-    (db.church.findUnique as PrismaBypass)({
-      where: { id: membership.churchId, ...({ _bypassTenancyCheck: true } as object) },
+    db.church.findUnique({
+      where: { id: membership.churchId },
       select: {
         id: true,
         name: true,
@@ -37,8 +38,8 @@ export default async function ChurchSettingsPage() {
         locale: true,
       },
     }),
-    (db.churchSettings.findUnique as PrismaBypass)({
-      where: { churchId: membership.churchId, ...({ _bypassTenancyCheck: true } as object) },
+    db.churchSettings.findUnique({
+      where: { churchId: membership.churchId },
       select: {
         customerSelfCancelWindowMinutes: true,
         smsEnabled: true,
@@ -68,6 +69,7 @@ export default async function ChurchSettingsPage() {
             </div>
             <ChurchSettingsForm
               rootDomain={PLATFORM_ROOT_DOMAIN}
+              slugLocked={platformClient() !== null}
               church={{
                 id: church.id,
                 name: church.name,

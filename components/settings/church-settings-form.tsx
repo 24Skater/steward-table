@@ -19,6 +19,7 @@ const TIMEZONES = [
 
 interface ChurchSettingsFormProps {
   rootDomain: string;
+  slugLocked: boolean;
   church: {
     id: string;
     name: string;
@@ -39,7 +40,12 @@ interface ChurchSettingsFormProps {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
-export function ChurchSettingsForm({ rootDomain, church, settings }: ChurchSettingsFormProps) {
+export function ChurchSettingsForm({
+  rootDomain,
+  slugLocked,
+  church,
+  settings,
+}: ChurchSettingsFormProps) {
   const [name, setName] = useState(church.name);
   const [slug, setSlug] = useState(church.slug);
   const [timezone, setTimezone] = useState(church.timezone);
@@ -58,7 +64,8 @@ export function ChurchSettingsForm({ rootDomain, church, settings }: ChurchSetti
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const slugPattern = /^[a-z0-9-]+$/;
-  const slugValid = slugPattern.test(slug);
+  const slugChanged = slug !== church.slug;
+  const slugValid = !slugChanged || slugPattern.test(slug);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -73,7 +80,7 @@ export function ChurchSettingsForm({ rootDomain, church, settings }: ChurchSetti
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
-          slug: slug.trim().toLowerCase(),
+          slug: slugChanged ? slug.trim().toLowerCase() : slug,
           timezone,
           legalName: legalName.trim() || null,
           logoUrl: logoUrl.trim() || null,
@@ -166,12 +173,20 @@ export function ChurchSettingsForm({ rootDomain, church, settings }: ChurchSetti
           value={slug}
           onChange={(e) => setSlug(e.target.value.toLowerCase())}
           placeholder="first-baptist"
-          pattern="^[a-z0-9-]+$"
+          pattern={slugChanged ? "^[a-z0-9-]+$" : undefined}
+          readOnly={slugLocked}
+          aria-describedby={slugLocked ? "slug-locked" : undefined}
+          className={slugLocked ? "bg-slate-50 text-slate-600" : undefined}
           required
         />
         {slug && !slugValid && (
           <p className="text-xs text-red-600">
             Only lowercase letters, numbers, and hyphens are allowed.
+          </p>
+        )}
+        {slugLocked && (
+          <p id="slug-locked" className="text-xs text-slate-500">
+            Your web address was chosen at signup and cannot be changed here.
           </p>
         )}
         <p className="text-xs text-slate-500">
