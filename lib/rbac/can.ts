@@ -87,8 +87,7 @@ async function writeDenyAuditLog(ctx: CanContext, action: Action, reason: string
         metadata: { reason, roles: ctx.roles },
         ip: ctx.ip,
         userAgent: ctx.userAgent,
-        _bypassTenancyCheck: true,
-      } as Parameters<typeof db.auditLog.create>[0]["data"],
+      },
     });
   } catch {
     // Audit log failure must never block the deny response

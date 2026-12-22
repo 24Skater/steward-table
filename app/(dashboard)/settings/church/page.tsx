@@ -24,8 +24,8 @@ export default async function ChurchSettingsPage() {
   if (!result.allowed) redirect("/");
 
   const [church, settings] = await Promise.all([
-    (db.church.findUnique as PrismaBypass)({
-      where: { id: membership.churchId, ...({ _bypassTenancyCheck: true } as object) },
+    db.church.findUnique({
+      where: { id: membership.churchId },
       select: {
         id: true,
         name: true,
@@ -37,8 +37,8 @@ export default async function ChurchSettingsPage() {
         locale: true,
       },
     }),
-    (db.churchSettings.findUnique as PrismaBypass)({
-      where: { churchId: membership.churchId, ...({ _bypassTenancyCheck: true } as object) },
+    db.churchSettings.findUnique({
+      where: { churchId: membership.churchId },
       select: {
         customerSelfCancelWindowMinutes: true,
         smsEnabled: true,

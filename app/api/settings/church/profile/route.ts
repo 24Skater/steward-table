@@ -77,8 +77,8 @@ export async function PUT(req: NextRequest) {
   } = parsed.data;
 
   const [updatedChurch] = await Promise.all([
-    (db.church.update as PrismaBypass)({
-      where: { id: membership.churchId, ...({ _bypassTenancyCheck: true } as object) },
+    db.church.update({
+      where: { id: membership.churchId },
       data: {
         name,
         slug,
@@ -99,8 +99,8 @@ export async function PUT(req: NextRequest) {
         locale: true,
       },
     }),
-    (db.churchSettings.upsert as PrismaBypass)({
-      where: { churchId: membership.churchId, ...({ _bypassTenancyCheck: true } as object) },
+    db.churchSettings.upsert({
+      where: { churchId: membership.churchId },
       create: {
         churchId: membership.churchId,
         ...(replyToEmail !== undefined && { replyToEmail }),
