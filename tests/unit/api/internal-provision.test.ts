@@ -6,9 +6,15 @@ const mocks = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
   },
+  kitchen: {
+    count: vi.fn(),
+    create: vi.fn(),
+  },
 }));
 
-vi.mock("@/lib/db", () => ({ db: { church: mocks.church } }));
+vi.mock("@/lib/db", () => ({
+  db: { ...mocks, $transaction: (run: (tx: typeof mocks) => unknown) => run(mocks) },
+}));
 
 import { POST } from "@/app/api/internal/provision/route";
 
@@ -40,6 +46,7 @@ beforeEach(() => {
   // No church exists unless a test says otherwise.
   mocks.church.findUnique.mockResolvedValue(null);
   mocks.church.create.mockResolvedValue({ id: ORG_ID });
+  mocks.kitchen.count.mockResolvedValue(1);
 });
 
 describe("authentication", () => {

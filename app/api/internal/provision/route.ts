@@ -2,8 +2,9 @@
  * POST /api/internal/provision
  *
  * Called by the Steward console when an organization signs up for Table. It
- * creates this app's tenant root and nothing else — the console owns identity,
- * billing and entitlements, and this app owns its own schema.
+ * creates this app's tenant root, with the settings and default kitchen every
+ * church needs — the console owns identity, billing and entitlements, and this
+ * app owns its own schema.
  *
  * Two properties the console depends on:
  *
@@ -19,6 +20,7 @@
  */
 
 import { db } from "@/lib/db";
+import { createDefaultKitchen } from "@/lib/kitchens/defaults";
 import { isPlatformRequest } from "@/lib/platform/service-token";
 import { checkSlugFormat } from "@/lib/platform/slug";
 import { type NextRequest, NextResponse } from "next/server";
@@ -32,6 +34,13 @@ const provisionSchema = z.object({
   organizationName: z.string().min(1).max(200),
   ownerEmail: z.string().email().optional(),
 });
+
+/** Orders only reach a kitchen screen through a kitchen, and some churches have none. */
+async function ensureKitchen(churchId: string): Promise<void> {
+  // Archived kitchens count: a retry must not undo what somebody removed.
+  const where = { churchId, ...({ withDeleted: true } as object) };
+  if ((await db.kitchen.count({ where })) === 0) await createDefaultKitchen(db, churchId);
+}
 
 export async function POST(req: NextRequest) {
   if (!isPlatformRequest(req.headers.get("authorization"))) {
@@ -68,9 +77,10 @@ export async function POST(req: NextRequest) {
   });
 
   if (existing) {
-    // Already provisioned. Report ready without touching anything: the console
-    // may be retrying after a response it never received, and a retry must not
-    // rename a church somebody has since renamed themselves.
+    // Already provisioned. Report ready without changing anything that is there:
+    // the console may be retrying after a response it never received, and a retry
+    // must not rename a church somebody has since renamed themselves.
+    await ensureKitchen(existing.id);
     return NextResponse.json({ state: "ready", churchId: existing.id, created: false });
   }
 
@@ -89,16 +99,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const church = await db.church.create({
-    data: {
-      id: orgId,
-      slug,
-      name: organizationName,
-      // A settings row from the start, so every settings page renders real
-      // defaults rather than having to cope with null on first load.
-      settings: { create: {} },
-    },
-    select: { id: true },
+  const church = await db.$transaction(async (tx) => {
+    const created = await tx.church.create({
+      data: {
+        id: orgId,
+        slug,
+        name: organizationName,
+        // A settings row from the start, so every settings page renders real
+        // defaults rather than having to cope with null on first load.
+        settings: { create: {} },
+      },
+      select: { id: true },
+    });
+    await createDefaultKitchen(tx, created.id);
+    return created;
   });
 
   return NextResponse.json({ state: "ready", churchId: church.id, created: true }, { status: 201 });
