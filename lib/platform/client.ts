@@ -35,6 +35,8 @@ const DEFAULT_REFRESH_MS = 60_000;
 const DEFAULT_JWKS_CACHE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_FAIL_OPEN_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 5_000;
+/** A hanging console costs the timeout once per org in this long, not on every page. */
+const RETRY_AFTER_FAILURE_MS = 30_000;
 
 export class PlatformUnavailableError extends Error {
   constructor(orgId: string, cause?: unknown) {
@@ -82,6 +84,7 @@ export class PlatformClient {
 
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, Promise<EntitlementSnapshot>>();
+  private readonly failures = new Map<string, { at: number; error: unknown }>();
 
   private jwks: JSONWebKeySet | null = null;
   private jwksFetchedAt = 0;
@@ -114,6 +117,11 @@ export class PlatformClient {
       return { ...cached, stale: false, degraded: false };
     }
 
+    const failure = this.failures.get(orgId);
+    if (failure && this.now() - failure.at < RETRY_AFTER_FAILURE_MS) {
+      return this.withoutConsole(orgId, cached, failure.error);
+    }
+
     // Collapse concurrent refreshes for the same org into one request.
     const existing = this.inFlight.get(orgId);
     if (existing) return existing;
@@ -136,27 +144,38 @@ export class PlatformClient {
     try {
       const entry = await this.fetchAndVerify(orgId);
       this.cache.set(orgId, entry);
+      this.failures.delete(orgId);
       return { ...entry, stale: false, degraded: false };
     } catch (error) {
-      if (!cached) throw new PlatformUnavailableError(orgId, error);
-
-      const outage = this.now() - cached.fetchedAt;
-      if (outage < this.failOpenWindowMs) {
-        this.onWarning("Serving cached entitlements; the console is unreachable.", error);
-        return { ...cached, stale: true, degraded: false };
-      }
-
-      this.onWarning(
-        "Console unreachable beyond the fail-open window; degrading to read-only.",
-        error,
-      );
-      return {
-        ...cached,
-        entitlements: clampToReadOnly(cached.entitlements),
-        stale: true,
-        degraded: true,
-      };
+      this.failures.set(orgId, { at: this.now(), error });
+      return this.withoutConsole(orgId, cached, error);
     }
+  }
+
+  /** The answer when the console cannot be asked: what it said last, if anything. */
+  private withoutConsole(
+    orgId: string,
+    cached: CacheEntry | undefined,
+    error: unknown,
+  ): EntitlementSnapshot {
+    if (!cached) throw new PlatformUnavailableError(orgId, error);
+
+    const outage = this.now() - cached.fetchedAt;
+    if (outage < this.failOpenWindowMs) {
+      this.onWarning("Serving cached entitlements; the console is unreachable.", error);
+      return { ...cached, stale: true, degraded: false };
+    }
+
+    this.onWarning(
+      "Console unreachable beyond the fail-open window; degrading to read-only.",
+      error,
+    );
+    return {
+      ...cached,
+      entitlements: clampToReadOnly(cached.entitlements),
+      stale: true,
+      degraded: true,
+    };
   }
 
   private async fetchAndVerify(orgId: string): Promise<CacheEntry> {

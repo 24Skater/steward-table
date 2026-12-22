@@ -332,6 +332,45 @@ describe("fail open", () => {
   });
 });
 
+describe("a console that just failed", () => {
+  async function failingClient(entitlements: Record<string, unknown> = ACTIVE_TABLE) {
+    const server = makeConsole(await makeKey(), entitlements);
+    const attempts = vi.fn(server.fetchImpl);
+    const client = makeClient(server, { fetch: attempts, refreshIntervalMs: 60_000 });
+    return { server, attempts, client };
+  }
+
+  it("is not asked again for 30 seconds, then is", async () => {
+    const { server, attempts, client } = await failingClient();
+    server.state.online = false;
+
+    await expect(client.getSnapshot(ORG_ID)).rejects.toThrow(PlatformUnavailableError);
+    server.state.nowMs += 29_000;
+    await expect(client.getSnapshot(ORG_ID)).rejects.toThrow(PlatformUnavailableError);
+    expect(attempts).toHaveBeenCalledTimes(1);
+
+    server.state.online = true;
+    server.state.nowMs += 2_000;
+    expect((await client.getSnapshot(ORG_ID)).stale).toBe(false);
+  });
+
+  it("keeps refusing a church it refused before", async () => {
+    const { server, attempts, client } = await failingClient({
+      table: { state: "REVOKED", limits: {}, expiresAt: null },
+    });
+    await client.getSnapshot(ORG_ID);
+    server.state.online = false;
+    server.state.nowMs += 61_000;
+    await client.getSnapshot(ORG_ID);
+    const asked = attempts.mock.calls.length;
+
+    server.state.nowMs += 10_000;
+
+    expect(await client.getState(ORG_ID, "table")).toBe("REVOKED");
+    expect(attempts).toHaveBeenCalledTimes(asked);
+  });
+});
+
 describe("getState", () => {
   it("returns undefined for a product the org never bought", async () => {
     const key = await makeKey();
