@@ -1,6 +1,9 @@
+import DashboardLayout from "@/app/(dashboard)/layout";
 import DriverLayout from "@/app/(driver)/layout";
 import BillingRequiredPage from "@/app/billing/required/page";
 import { Sidebar } from "@/components/layout/sidebar";
+import type { PlatformClient } from "@/lib/platform/client";
+import { resetPlatformClient } from "@/lib/platform/entitlements";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -14,6 +17,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/db", () => ({ db: { church: { findUnique: async () => ({ name: "Grace" }) } } }));
 vi.mock("@/lib/auth/actions", () => ({ signOutAction: async () => {} }));
 vi.mock("@/components/layout/notification-bell", () => ({ NotificationBell: () => null }));
+vi.mock("@/components/layout/command-palette", () => ({ CommandPalette: () => null }));
 
 // A read-only church's POSTs to a page are refused, and a server action is one.
 describe("signing out", () => {
@@ -41,5 +45,17 @@ describe("sign out elsewhere", () => {
 
   it("points a driver at the sign-in routes", async () => {
     expect(renderToStaticMarkup(await DriverLayout({ children: null }))).toContain(SIGN_OUT);
+  });
+});
+
+describe("the dashboard layout", () => {
+  const render = async () => renderToStaticMarkup(await DashboardLayout({ children: null }));
+
+  it("tells the sidebar whether a console is configured", async () => {
+    resetPlatformClient({} as PlatformClient);
+    expect(await render()).toContain(SIGN_OUT);
+
+    resetPlatformClient(null);
+    expect(await render()).toContain("<form");
   });
 });

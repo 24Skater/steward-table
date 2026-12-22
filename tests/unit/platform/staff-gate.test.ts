@@ -137,6 +137,18 @@ describe("a church with no access", () => {
   });
 });
 
+describe("a visitor who is not signed in", () => {
+  it.each(["/menu", "/kitchens", "/team", "/d", "/settings"])(
+    "is sent from %s to sign in and back",
+    async (url) => {
+      mocks.session = null;
+      const location = new URL((await send(url)).headers.get("location") ?? "");
+      expect(location.pathname).toBe("/auth/sign-in");
+      expect(location.searchParams.get("callbackUrl")).toBe(`http://localhost:3000${url}`);
+    },
+  );
+});
+
 describe("which church is checked", () => {
   it("is the first active membership, as on the pages", async () => {
     signIn(membership("old", "DEACTIVATED"), membership("church"));
