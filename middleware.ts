@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { extractTenantSlug } from "@/lib/platform-domain";
+import { activeMembership, subscriptionRequired } from "@/lib/platform/church-access";
 import { checkEntitlement, isMutationMethod } from "@/lib/platform/entitlements";
 import { gateFor, isStaticAsset } from "@/lib/platform/request-gate";
 import { type NextRequest, NextResponse } from "next/server";
@@ -30,7 +31,7 @@ const NOT_SAVED = {
  */
 function refuse(req: NextRequest, pathname: string, reason: keyof typeof NOT_SAVED): NextResponse {
   if (pathname.startsWith("/api")) {
-    return NextResponse.json({ error: "subscription_required", reason }, { status: 402 });
+    return subscriptionRequired(reason);
   }
 
   // A server action posts to the page, and a redirect would replay the POST at
@@ -102,7 +103,7 @@ export async function middleware(req: NextRequest) {
   // The org id is already in the session: Church.id IS the console's orgId, so
   // a membership's churchId needs no lookup and no extra round trip.
   // The same membership the pages use.
-  const orgId = session.user.memberships?.find((m) => m.status === "ACTIVE")?.churchId;
+  const orgId = activeMembership(session.user.memberships)?.churchId;
 
   if (orgId) {
     const entitlement = await checkEntitlement(orgId, isMutationMethod(req.method));

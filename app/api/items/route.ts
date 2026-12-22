@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
-import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -24,9 +24,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m: SessionMembership) => m.churchId === body.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, body.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

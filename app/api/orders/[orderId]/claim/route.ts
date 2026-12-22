@@ -1,12 +1,10 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
 
-export async function POST(
-  _req: NextRequest,
-  { params }: { params: Promise<{ orderId: string }> },
-) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
@@ -48,9 +46,8 @@ export async function POST(
     return NextResponse.json({ error: "No delivery info on order" }, { status: 422 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m) => m.churchId === order.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, order.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -83,7 +80,7 @@ export async function POST(
   }
 
   // Redirect for form-based submissions
-  const contentType = _req.headers.get("content-type") ?? "";
+  const contentType = req.headers.get("content-type") ?? "";
   if (
     contentType.includes("application/x-www-form-urlencoded") ||
     contentType.includes("multipart/form-data")

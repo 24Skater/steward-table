@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -61,9 +62,8 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  const membership = session.user.memberships?.find(
-    (m) => m.churchId === order.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, order.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
