@@ -72,6 +72,12 @@ export async function middleware(req: NextRequest) {
   if (churchSlug && !pathname.startsWith("/(storefront)")) {
     const url = req.nextUrl.clone();
     url.pathname = `/${churchSlug}${pathname}`;
+    // Nothing below sees the rewritten path, and a host like team.{app} or
+    // api.{app} turns it into a staff page or an API route. Only the public
+    // storefront is served this way.
+    if (gateFor(url.pathname).gate !== "none") {
+      return new NextResponse("Not found", { status: 404 });
+    }
     return NextResponse.rewrite(url);
   }
 
