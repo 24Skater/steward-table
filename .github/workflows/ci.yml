@@ -104,8 +104,7 @@ jobs:
 
   e2e:
     name: E2E
-    # This Playwright version has no browsers for Ubuntu 26.04, now ubuntu-latest.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # The plan calls this the real safety net: with only a handful of unit
     # specs covering the app's behaviour, the browser tests are what actually
     # catch a broken page. They had never run in CI.
