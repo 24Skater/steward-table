@@ -5,7 +5,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 function isUnauthorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
-  if (!secret) return false; // dev mode — skip auth
+  if (!secret) return true; // nobody may call a sweep with no secret set
   const authHeader = req.headers.get("authorization");
   return authHeader !== `Bearer ${secret}`;
 }

@@ -139,6 +139,10 @@ waits for it before starting.
 docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-table-migrate:0.1.0
 ```
 
+**Upgrading.** If a scheduler calls `/api/cron/no-show-sweep`, set `CRON_SECRET`
+on the app and have the scheduler send `Authorization: Bearer <secret>`. The
+sweep now refuses every call while the secret is unset.
+
 Nothing about your address is built into the app image. Set `PLATFORM_ROOT_DOMAIN`, `NEXTAUTH_URL` and the rest of [Configuration](#configuration) on the container.
 
 <details>
