@@ -4,6 +4,7 @@ import {
   type DeliveryAddressPayload,
   createStorefrontOrder,
 } from "@/lib/orders/create-storefront-order";
+import { setOrderPass } from "@/lib/orders/guest-pass";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface OrderRequestBody {
@@ -91,8 +92,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
-  return NextResponse.json(
+  const res = NextResponse.json(
     { orderId: result.orderId, orderNumber: result.orderNumber },
     { status: 201 },
   );
+  setOrderPass(res, result.orderId);
+  return res;
 }

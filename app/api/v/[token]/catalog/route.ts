@@ -39,6 +39,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
               defaultPrice: true,
               imageUrl: true,
               modifierGroups: {
+                where: { deletedAt: null },
                 orderBy: { sortOrder: "asc" },
                 select: {
                   group: {
@@ -49,6 +50,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
                       defaultMinSelections: true,
                       defaultMaxSelections: true,
                       options: {
+                        where: { deletedAt: null },
                         orderBy: { sortOrder: "asc" },
                         select: { id: true, name: true, priceDelta: true },
                       },

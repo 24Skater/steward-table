@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { setOrderPass } from "@/lib/orders/guest-pass";
+import { UNAVAILABLE_LINES_MESSAGE, priceLines } from "@/lib/orders/price-lines";
 import { getStripeForChurch } from "@/lib/stripe/client";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -107,17 +109,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid catalog" }, { status: 400 });
   }
 
-  // Look up delivery zone if provided
-  let deliveryFeeCents = 0;
-  if (zoneId) {
-    const zone = await db.deliveryZone.findFirst({
-      where: { id: zoneId, churchId: church.id as string },
-      select: { id: true, feeCents: true, name: true },
-    });
-    if (zone) {
-      deliveryFeeCents = zone.feeCents;
-    }
+  const lines = await priceLines(church.id as string, items, { openOnly: true });
+  if (!lines) {
+    return NextResponse.json({ error: UNAVAILABLE_LINES_MESSAGE }, { status: 400 });
   }
+
+  // Look up delivery zone if provided
+  const zone = zoneId
+    ? await db.deliveryZone.findFirst({
+        where: { id: zoneId, churchId: church.id as string },
+        select: { id: true, feeCents: true },
+      })
+    : null;
+  const deliveryFeeCents = zone?.feeCents ?? 0;
 
   // Find or create guest customer
   const phoneNormalized = phone?.replace(/\D/g, "") || null;
@@ -195,7 +199,7 @@ export async function POST(req: NextRequest) {
     select: { value: true },
   });
 
-  const subtotal = items.reduce((sum, item) => sum + item.totalPrice, 0);
+  const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
   const tipAmount = typeof tip === "number" && tip >= 0 ? Math.round(tip) : 0;
   const orderTotal = subtotal + deliveryFeeCents + tipAmount;
 
@@ -218,20 +222,13 @@ export async function POST(req: NextRequest) {
       scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
       receiptLanguageVersion: 1,
       items: {
-        create: items.map((item) => {
-          const unitPrice = item.basePrice + item.modifiers.reduce((s, m) => s + m.priceDelta, 0);
-          const itemSubtotal = unitPrice * item.quantity;
-          return {
-            itemId: item.itemId,
-            itemName: item.itemName,
-            unitPrice,
-            quantity: item.quantity,
-            modifierSnapshot: item.modifiers as unknown as Prisma.InputJsonValue,
-            subtotal: itemSubtotal,
-            tax: 0,
-            total: itemSubtotal,
-          };
-        }),
+        create: lines.map(({ modifiers, total, ...line }) => ({
+          ...line,
+          modifierSnapshot: modifiers as unknown as Prisma.InputJsonValue,
+          subtotal: total,
+          tax: 0,
+          total,
+        })),
       },
       payments: {
         create: {
@@ -250,7 +247,7 @@ export async function POST(req: NextRequest) {
     await db.deliveryInfo.create({
       data: {
         orderId: order.id,
-        zoneId: zoneId ?? null,
+        zoneId: zone?.id ?? null,
         recipientName: customerName.trim(),
         phone: phone ?? "",
         line1: deliveryAddress.line1,
@@ -266,17 +263,14 @@ export async function POST(req: NextRequest) {
   const baseUrl = process.env.NEXTAUTH_URL ?? "";
 
   // Build Stripe line items
-  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = items.map((item) => {
-    const unitAmount = item.basePrice + item.modifiers.reduce((s, m) => s + m.priceDelta, 0);
-    return {
-      price_data: {
-        currency: (church.currency as string).toLowerCase(),
-        product_data: { name: item.itemName },
-        unit_amount: unitAmount,
-      },
-      quantity: item.quantity,
-    } satisfies Stripe.Checkout.SessionCreateParams.LineItem;
-  });
+  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = lines.map((line) => ({
+    price_data: {
+      currency: (church.currency as string).toLowerCase(),
+      product_data: { name: line.itemName },
+      unit_amount: line.unitPrice,
+    },
+    quantity: line.quantity,
+  }));
 
   // Add delivery fee as a separate line item if applicable
   if (deliveryFeeCents > 0) {
@@ -312,5 +306,7 @@ export async function POST(req: NextRequest) {
     cancel_url: `${baseUrl}/${churchSlug}/checkout/cancel?orderId=${orderId}`,
   });
 
-  return NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });
+  const res = NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });
+  setOrderPass(res, orderId);
+  return res;
 }

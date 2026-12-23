@@ -37,11 +37,14 @@ export default async function MagicLinkVerifyPage({ searchParams }: VerifyPagePr
   if (orderId) {
     const order = (await (db.order.findFirst as PrismaBypass)({
       where: { id: orderId },
-      select: { customerId: true, customer: { select: { userId: true } } },
+      select: { customerId: true, customer: { select: { userId: true, phone: true } } },
       _bypassTenancyCheck: true,
-    })) as { customerId: string; customer: { userId: string | null } } | null;
+    })) as {
+      customerId: string;
+      customer: { userId: string | null; phone: string | null };
+    } | null;
 
-    if (order?.customerId && !order.customer.userId) {
+    if (order?.customerId && !order.customer.userId && order.customer.phone === phone) {
       await linkCustomerToUser(order.customerId, userId);
     }
   }

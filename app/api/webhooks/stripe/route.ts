@@ -56,6 +56,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
+  // The signature proves which church sent this, not that the order is theirs.
+  const ownOrder = await db.order.findFirst({
+    where: { id: orderId, churchId },
+    select: { id: true },
+  });
+  if (!ownOrder) {
+    return NextResponse.json({ received: true });
+  }
+
   try {
     switch (event.type) {
       case "checkout.session.completed":

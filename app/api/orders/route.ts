@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { type PricedLine, UNAVAILABLE_LINES_MESSAGE, priceLines } from "@/lib/orders/price-lines";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
@@ -48,11 +49,18 @@ function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-function calcSubtotal(items: CreateOrderInput["items"]): number {
-  return items.reduce((sum, item) => {
-    const modifierDelta = item.modifierSnapshot.reduce((s, m) => s + m.priceDelta, 0);
-    return sum + (item.unitPrice + modifierDelta) * item.quantity;
-  }, 0);
+/** The lines as they will be stored, priced from the database. */
+async function priceOrder(churchId: string, body: CreateOrderInput): Promise<PricedLine[] | null> {
+  // Staff may take orders for a catalog that is not open to the public.
+  return priceLines(
+    churchId,
+    body.items.map((item) => ({
+      ...item,
+      catalogId: body.catalogId,
+      modifiers: item.modifierSnapshot,
+    })),
+    { openOnly: false },
+  );
 }
 
 // ── POST /api/orders ──────────────────────────────────────────────────────────
@@ -123,6 +131,11 @@ export async function POST(req: NextRequest) {
   });
   const receiptLanguageVersion = settings?.receiptLanguageVersion ?? 1;
 
+  const lines = await priceOrder(churchId, body);
+  if (!lines) {
+    return NextResponse.json({ error: UNAVAILABLE_LINES_MESSAGE }, { status: 400 });
+  }
+
   // 8. Find or create customer
   const phoneNormalized = body.customerPhone ? normalizePhone(body.customerPhone) : null;
   const emailNormalized = body.customerEmail ? normalizeEmail(body.customerEmail) : null;
@@ -183,7 +196,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 9. Calculate subtotal
-  const subtotal = calcSubtotal(body.items);
+  const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
 
   // 10. Determine payment status
   const paymentStatus = body.paymentMethod === "PAY_ON_PICKUP" ? "PENDING" : "CAPTURED";
@@ -215,21 +228,13 @@ export async function POST(req: NextRequest) {
         notes: body.notes ?? null,
         receiptLanguageVersion,
         items: {
-          create: body.items.map((item) => {
-            const modifierDelta = item.modifierSnapshot.reduce((s, m) => s + m.priceDelta, 0);
-            const effectiveUnit = item.unitPrice + modifierDelta;
-            const itemSubtotal = effectiveUnit * item.quantity;
-            return {
-              itemId: item.itemId,
-              itemName: item.itemName,
-              unitPrice: effectiveUnit,
-              quantity: item.quantity,
-              modifierSnapshot: item.modifierSnapshot,
-              subtotal: itemSubtotal,
-              tax: 0,
-              total: itemSubtotal,
-            };
-          }),
+          create: lines.map(({ modifiers, total, ...line }) => ({
+            ...line,
+            modifierSnapshot: modifiers,
+            subtotal: total,
+            tax: 0,
+            total,
+          })),
         },
         payments: {
           create: {
