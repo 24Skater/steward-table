@@ -18,6 +18,19 @@ export default async function InvitePage({
 
   if (!invitation) notFound();
 
+  if (invitation.status === "REVOKED") {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 max-w-sm w-full text-center space-y-3">
+          <h1 className="text-xl font-semibold text-slate-900">Invitation withdrawn</h1>
+          <p className="text-slate-500 text-sm">
+            This invitation is no longer valid. Ask your church admin to send a new one.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const isExpired = new Date(invitation.expiresAt) < new Date();
   if (isExpired) {
     return (

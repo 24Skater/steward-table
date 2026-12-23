@@ -96,6 +96,9 @@ export const RESERVED_ADDRESSES: readonly string[] = [
   ...SHARED_PREFIXES,
   "/api",
   "/auth",
+  "/invite",
+  "/onboarding",
+  "/billing",
 ].map((prefix) => prefix.slice(1));
 
 export const RESERVED_ADDRESS_MESSAGE =
@@ -122,8 +125,14 @@ function isUnder(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
+/**
+ * Accepting an invitation acts on the inviting church, which the route checks.
+ * The middleware would check the person's first church instead.
+ */
+const INVITE_ACCEPT = /^\/api\/invite\/[^/]+\/accept$/;
+
 export function gateFor(pathname: string): GateDecision {
-  if (BYPASS_PREFIXES.some((prefix) => isUnder(pathname, prefix))) {
+  if (INVITE_ACCEPT.test(pathname) || BYPASS_PREFIXES.some((prefix) => isUnder(pathname, prefix))) {
     return { gate: "bypass" };
   }
 

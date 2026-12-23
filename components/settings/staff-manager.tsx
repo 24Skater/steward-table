@@ -152,23 +152,25 @@ export function StaffManager({
     setInviteLoading(true);
     setInviteMessage(null);
     try {
-      const res = await fetch("/api/settings/staff/invite", {
+      const res = await fetch("/api/team/invitations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: inviteEmail.trim() }),
+        body: JSON.stringify({ email: inviteEmail.trim(), role: "VIEWER" }),
       });
       const data = (await res.json().catch(() => ({}))) as {
-        invited?: boolean;
-        message?: string;
+        inviteUrl?: string;
         error?: string;
       };
       if (!res.ok) {
         setInviteMessage({ type: "error", text: data.error ?? "Failed to send invitation" });
-      } else if (data.invited) {
-        setInviteMessage({ type: "success", text: `Invitation sent to ${inviteEmail.trim()}` });
-        setInviteEmail("");
       } else {
-        setInviteMessage({ type: "error", text: data.message ?? "Could not send invitation" });
+        setInviteMessage({
+          type: "success",
+          text: data.inviteUrl
+            ? `No email was sent. Give ${inviteEmail.trim()} this link: ${data.inviteUrl}`
+            : `Invitation sent to ${inviteEmail.trim()}`,
+        });
+        setInviteEmail("");
       }
     } catch {
       setInviteMessage({ type: "error", text: "Network error" });
@@ -195,7 +197,7 @@ export function StaffManager({
           <div className="mb-4">
             <h2 className="text-base font-semibold text-slate-900">Invite a member</h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Add an existing Steward · Table user to your church by their email address.
+              Invite someone by email. They join as a Viewer when they accept.
             </p>
           </div>
           <form onSubmit={sendInvite} className="flex gap-3 items-end">
@@ -219,7 +221,7 @@ export function StaffManager({
           </form>
           {inviteMessage && (
             <p
-              className={`mt-2 text-sm ${
+              className={`mt-2 break-words text-sm [overflow-wrap:anywhere] ${
                 inviteMessage.type === "success" ? "text-green-700" : "text-red-600"
               }`}
             >

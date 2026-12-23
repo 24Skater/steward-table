@@ -10,6 +10,29 @@ import { type NextRequest, NextResponse } from "next/server";
 const INVITABLE_ROLES: Role[] = ["ADMIN", "STAFF", "COOK", "DRIVER", "VIEWER"];
 const INVITATION_TTL_DAYS = 7;
 
+/** False when no email went out; a failure never blocks the invitation. */
+async function sendInvitation(to: string, role: Role, inviteUrl: string): Promise<boolean> {
+  const resendKey = process.env.RESEND_API_KEY;
+  if (!resendKey) return false;
+  try {
+    const { Resend } = await import("resend");
+    const { error } = await new Resend(resendKey).emails.send({
+      from: process.env.RESEND_FROM_EMAIL ?? defaultSenderAddress("noreply"),
+      to,
+      subject: "You have been invited to join Steward · Table",
+      html: `
+          <p>You have been invited to join a church on Steward · Table.</p>
+          <p>Your role will be: <strong>${role}</strong></p>
+          <p><a href="${inviteUrl}">Accept invitation</a></p>
+          <p>Sign in with this email address to accept. The invitation expires in ${INVITATION_TTL_DAYS} days.</p>
+        `,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
@@ -49,7 +72,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
   }
 
-  // Check if there's already an active membership for this email
+  // A suspended or removed member may be invited back; an active one may not.
   const existingUser = await (db.user.findUnique as PrismaBypass)({
     where: { email: emailLower },
     select: { id: true },
@@ -61,7 +84,7 @@ export async function POST(req: NextRequest) {
       where: {
         userId: existingUser.id,
         churchId: membership.churchId,
-        status: { in: ["ACTIVE", "SUSPENDED"] },
+        status: "ACTIVE",
       },
       _bypassTenancyCheck: true,
     });
@@ -114,30 +137,8 @@ export async function POST(req: NextRequest) {
     _bypassTenancyCheck: true,
   });
 
-  // Attempt to send email via Resend — graceful degradation if not configured
-  try {
-    const resendKey = process.env.RESEND_API_KEY;
-    if (resendKey) {
-      const { Resend } = await import("resend");
-      const resend = new Resend(resendKey);
-      const appUrl = appBaseUrl();
-      const inviteUrl = `${appUrl}/auth/accept-invite?token=${token}`;
-
-      await resend.emails.send({
-        from: process.env.RESEND_FROM_EMAIL ?? defaultSenderAddress("noreply"),
-        to: emailLower,
-        subject: "You have been invited to join Steward · Table",
-        html: `
-          <p>You have been invited to join a church on Steward · Table.</p>
-          <p>Your role will be: <strong>${body.role}</strong></p>
-          <p><a href="${inviteUrl}">Accept invitation</a></p>
-          <p>This invitation expires in ${INVITATION_TTL_DAYS} days.</p>
-        `,
-      });
-    }
-  } catch {
-    // Email send failure must not block the invitation creation response
-  }
-
-  return NextResponse.json(invitation, { status: 201 });
+  const inviteUrl = `${appBaseUrl()}/invite/${token}`;
+  const sent = await sendInvitation(emailLower, body.role, inviteUrl);
+  // With no email, the inviter is the only one who can pass the link on.
+  return NextResponse.json(sent ? invitation : { ...invitation, inviteUrl }, { status: 201 });
 }

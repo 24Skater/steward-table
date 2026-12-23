@@ -34,12 +34,14 @@ export function InviteMemberDialog({ open, onOpenChange, onSuccess }: InviteMemb
   const [role, setRole] = useState<Role>("STAFF");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [unsentLink, setUnsentLink] = useState<string | null>(null);
 
   function handleClose(isOpen: boolean) {
     if (!isOpen) {
       setEmail("");
       setRole("STAFF");
       setError(null);
+      setUnsentLink(null);
     }
     onOpenChange(isOpen);
   }
@@ -57,6 +59,7 @@ export function InviteMemberDialog({ open, onOpenChange, onSuccess }: InviteMemb
       });
 
       const data = (await res.json().catch(() => ({ error: "Unexpected error" }))) as {
+        inviteUrl?: string;
         error?: string;
       };
 
@@ -65,7 +68,8 @@ export function InviteMemberDialog({ open, onOpenChange, onSuccess }: InviteMemb
         return;
       }
 
-      handleClose(false);
+      if (data.inviteUrl) setUnsentLink(data.inviteUrl);
+      else handleClose(false);
       onSuccess();
     } catch {
       setError("Network error. Please try again.");
@@ -114,6 +118,12 @@ export function InviteMemberDialog({ open, onOpenChange, onSuccess }: InviteMemb
               ))}
             </select>
           </div>
+
+          {unsentLink && (
+            <output className="block break-all text-sm">
+              No email was sent. Give them this link: {unsentLink}
+            </output>
+          )}
 
           {error && (
             <p className="text-sm text-destructive" role="alert">

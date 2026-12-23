@@ -17,6 +17,7 @@ vi.mock("@/lib/auth", () => ({
   auth: async () => ({
     user: {
       id: "u1",
+      email: "u1@example.org",
       memberships: ["home", "revoked", "readonly"].map((churchId) => ({
         id: churchId,
         churchId,
@@ -32,6 +33,7 @@ vi.mock("@/lib/db", () => {
     id: "r1",
     churchId: mocks.resourceChurch,
     status: "PENDING",
+    email: "u1@example.org",
     expiresAt: new Date(Date.now() + 60_000),
   });
   const model = {
@@ -169,6 +171,24 @@ describe("every API route", () => {
             .replaceAll("membershipFor(session.user.memberships,", ""),
         ),
       );
+    expect(offenders.map(({ file }) => file)).toEqual([]);
+  });
+
+  // These look up somebody else (a driver, an invitee, the member being edited),
+  // never the caller's right to make the request.
+  const LOOKS_UP_ANOTHER_MEMBER = [
+    "drivers/assign/route.ts",
+    "invite/[token]/accept/route.ts",
+    "orders/[orderId]/driver/route.ts",
+    "settings/staff/route.ts",
+    "team/invitations/route.ts",
+    "team/members/[membershipId]/route.ts",
+  ];
+
+  it("does not query for a single membership of its own", () => {
+    const offenders = routes
+      .filter(({ file }) => !LOOKS_UP_ANOTHER_MEMBER.includes(file))
+      .filter(({ source }) => /membership\.find(First|Unique)/.test(source));
     expect(offenders.map(({ file }) => file)).toEqual([]);
   });
 
