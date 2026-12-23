@@ -210,7 +210,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
 
   // 10. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
   await transition(order.id, "SUBMITTED", {
-    actorId: params.takenById ?? "guest",
+    actorId: params.takenById ?? undefined,
     queue: effectQueue,
   });
 

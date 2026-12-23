@@ -48,7 +48,6 @@ export async function GET(req: NextRequest) {
         staleOrders.map(async (order) => {
           try {
             await transition(order.id, "CANCELED", {
-              actorId: "system",
               reason: "No-show sweep: order exceeded pickup timeout",
               queue: effectQueue,
             });

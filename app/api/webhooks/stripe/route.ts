@@ -133,7 +133,6 @@ async function handleCheckoutCompleted(
   // For Stripe orders: payment capture = automatic confirmation
   if (order.status === "DRAFT") {
     await transition(orderId, "SUBMITTED", {
-      actorId: "stripe-webhook",
       reason: "Payment captured via Stripe",
       queue: effectQueue,
     });
@@ -141,7 +140,6 @@ async function handleCheckoutCompleted(
 
   if (order.status === "DRAFT" || order.status === "SUBMITTED") {
     await transition(orderId, "CONFIRMED", {
-      actorId: "stripe-webhook",
       reason: "Payment captured via Stripe",
       queue: effectQueue,
     });
@@ -161,7 +159,6 @@ async function handleCheckoutExpired(orderId: string): Promise<void> {
   if (!order || order.status !== "DRAFT") return;
 
   await transition(orderId, "CANCELED", {
-    actorId: "stripe-webhook",
     reason: "Stripe checkout session expired",
     queue: effectQueue,
   }).catch(() => null);
