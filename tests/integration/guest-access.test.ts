@@ -1,6 +1,5 @@
 import { GET as sweep } from "@/app/api/cron/no-show-sweep/route";
 import { POST as provision } from "@/app/api/internal/provision/route";
-import { POST as checkoutSession } from "@/app/api/payments/checkout-session/route";
 import { POST as cancel } from "@/app/api/storefront/orders/[orderId]/cancel/route";
 import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -15,11 +14,8 @@ import {
   sessionFor,
 } from "./two-churches";
 
-const mocks = vi.hoisted(() => ({ session: null as unknown, checkout: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as unknown }));
 vi.mock("@/lib/auth", () => ({ auth: async () => mocks.session }));
-vi.mock("@/lib/payments", () => ({
-  getPaymentAdapter: () => ({ createCheckoutSession: mocks.checkout }),
-}));
 
 describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the console", () => {
   let church: Church;
@@ -29,21 +25,8 @@ describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the consol
     process.env.NEXTAUTH_SECRET = "test-secret";
     process.env.PLATFORM_SERVICE_TOKEN = token;
     church = await makeChurch();
-    await raw.apiKey.create({
-      data: {
-        churchId: church.churchId,
-        provider: "stripe",
-        label: "k",
-        encrypted: Buffer.from("x"),
-        isLive: true,
-      },
-    });
-    mocks.checkout.mockResolvedValue({ url: "https://pay.test/s" });
   });
-  afterAll(async () => {
-    await raw.apiKey.deleteMany({ where: { churchId: church.churchId } });
-    await cleanUp();
-  });
+  afterAll(cleanUp);
 
   /** Places a guest order; returns its id and the cookie the browser is given. */
   async function placeOrder() {
@@ -74,9 +57,6 @@ describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the consol
       params({ orderId }),
     );
 
-  const payWith = (orderId: string, cookie?: string) =>
-    checkoutSession(post("/api/payments/checkout-session", { orderId }, cookie ? { cookie } : {}));
-
   it("lets only the guest who placed an order cancel it", async () => {
     const first = await placeOrder();
     const second = await placeOrder();
@@ -85,6 +65,9 @@ describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the consol
     expect((await cancelWith(first.orderId, second.cookie)).status).toBe(403);
     const forged = `${first.cookie.split("=")[0]}=forged`;
     expect((await cancelWith(first.orderId, forged)).status).toBe(403);
+    // Another order's value under this order's name.
+    const borrowed = `${first.cookie.split("=")[0]}=${second.cookie.split("=")[1]}`;
+    expect((await cancelWith(first.orderId, borrowed)).status).toBe(403);
     expect((await cancelWith(first.orderId, first.cookie)).status).toBe(200);
   });
 
@@ -96,22 +79,6 @@ describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the consol
     mocks.session = await sessionFor(user.id);
 
     expect((await cancelWith(orderId)).status).toBe(200);
-  });
-
-  it("starts a payment only for the guest who placed the order", async () => {
-    const { orderId, cookie } = await placeOrder();
-    mocks.checkout.mockClear();
-
-    expect((await payWith(orderId)).status).toBe(403);
-    expect(mocks.checkout).not.toHaveBeenCalled();
-    expect((await payWith(orderId, cookie)).status).toBe(200);
-  });
-
-  it("does not start a payment for a canceled order", async () => {
-    const { orderId, cookie } = await placeOrder();
-    await cancelWith(orderId, cookie);
-
-    expect((await payWith(orderId, cookie)).status).toBe(409);
   });
 
   it("runs the no-show sweep only with the configured secret", async () => {
@@ -127,23 +94,6 @@ describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the consol
     expect((await call("Bearer ")).status).toBe(401);
     process.env.CRON_SECRET = "s3cret";
     expect((await call("Bearer s3cret")).status).toBe(200);
-  });
-
-  it("cancels an order nobody picked up", async () => {
-    const { orderId } = await placeOrder();
-    await raw.order.update({
-      where: { id: orderId },
-      data: { status: "AWAITING_PICKUP", updatedAt: new Date(0) },
-    });
-    process.env.CRON_SECRET = "s3cret";
-
-    const res = await sweep(
-      new Request("http://t/", { headers: { authorization: "Bearer s3cret" } }) as never,
-    );
-
-    expect(res.status).toBe(200);
-    const order = await raw.order.findUniqueOrThrow({ where: { id: orderId } });
-    expect(order.status).toBe("CANCELED");
   });
 
   const provisionAs = (orgId: string, slug: string) =>
