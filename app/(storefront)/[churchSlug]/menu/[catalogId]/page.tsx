@@ -34,7 +34,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
       name: true,
       description: true,
       items: {
-        where: { deletedAt: null },
+        where: { deletedAt: null, item: { deletedAt: null } },
         orderBy: { sortOrder: "asc" },
         select: {
           isAvailable: true,
@@ -50,7 +50,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
               imageUrl: true,
               translations: true,
               modifierGroups: {
-                where: { deletedAt: null },
+                where: { deletedAt: null, group: { deletedAt: null } },
                 orderBy: { sortOrder: "asc" },
                 select: {
                   overrideMin: true,

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { effectQueue } from "@/lib/orders/effect-queue";
-import { UNAVAILABLE_LINES_MESSAGE, priceLines } from "@/lib/orders/price-lines";
+import { priceLines } from "@/lib/orders/price-lines";
 import { transition } from "@/lib/orders/transitions";
 import type { Channel, PaymentMethod, Prisma } from "@prisma/client";
 
@@ -100,8 +100,8 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   }
 
   const lines = await priceLines(params.churchId, params.items, { openOnly: true });
-  if (!lines) {
-    return { ok: false, status: 400, error: UNAVAILABLE_LINES_MESSAGE };
+  if (!Array.isArray(lines)) {
+    return { ok: false, status: 400, error: lines.error };
   }
   const zone = params.zoneId
     ? await db.deliveryZone.findFirst({

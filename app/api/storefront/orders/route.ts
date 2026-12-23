@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { orderInputError } from "@/lib/orders/check-input";
 import {
   type CartItemPayload,
   type DeliveryAddressPayload,
@@ -33,6 +34,11 @@ export async function POST(req: NextRequest) {
     body = (await req.json()) as OrderRequestBody;
   } catch {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+
+  const invalid = orderInputError(body);
+  if (invalid) {
+    return NextResponse.json({ error: invalid }, { status: 400 });
   }
 
   const {

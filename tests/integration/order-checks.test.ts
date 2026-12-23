@@ -203,6 +203,55 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
     expect((await orderRow(orderId)).status).toBe("CONFIRMED");
   });
 
+  it("charges the catalog's own price when it has one", async () => {
+    const church = await makeChurch();
+    await raw.catalogItem.updateMany({
+      where: { catalogId: church.catalogId },
+      data: { priceOverride: 700 },
+    });
+
+    const res = await guestOrder(
+      post("/api/storefront/orders", {
+        churchSlug: church.slug,
+        customerName: "Guest",
+        items: [line({ itemId: church.itemId, catalogId: church.catalogId })],
+      }),
+    );
+
+    expect(await orderRow((await res.json()).orderId)).toMatchObject({ total: 1800 });
+  });
+
+  it.each(["item", "catalog entry", "extra", "extra's link", "group"] as const)(
+    "refuses a deleted %s and says to remove it",
+    async (what) => {
+      const church = await makeChurch();
+      const inChurch = { churchId: church.churchId };
+      const data = { deletedAt: new Date() };
+      await {
+        item: () => raw.item.updateMany({ where: inChurch, data }),
+        "catalog entry": () => raw.catalogItem.updateMany({ where: { item: inChurch }, data }),
+        extra: () => raw.modifierOption.updateMany({ where: { group: inChurch }, data }),
+        "extra's link": () => raw.itemModifierGroup.updateMany({ where: { item: inChurch }, data }),
+        group: () => raw.modifierGroup.updateMany({ where: inChurch, data }),
+      }[what]();
+
+      const res = await guestOrder(
+        post("/api/storefront/orders", {
+          churchSlug: church.slug,
+          customerName: "Guest",
+          items: [line({ itemId: church.itemId, catalogId: church.catalogId })],
+        }),
+      );
+
+      expect(res.status).toBe(400);
+      const { error } = await res.json();
+      expect(error).toContain('"Plate"');
+      expect(error).toContain("no longer available");
+      expect(error).toContain("Remove it");
+      expect(error).not.toContain("again and");
+    },
+  );
+
   it("ignores a payment notice that names another church's order", async () => {
     const created = await guestOrder(post("/api/storefront/orders", cart([line()])));
     const { orderId } = await created.json();

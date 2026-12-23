@@ -1,0 +1,176 @@
+import { POST as staffOrder } from "@/app/api/orders/route";
+import { POST as guestOrder } from "@/app/api/storefront/orders/route";
+import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
+import { POST as stripeWebhook } from "@/app/api/webhooks/stripe/route";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Church, cleanUp, makeChurch, post, raw } from "./two-churches";
+
+const mocks = vi.hoisted(() => ({ session: null as unknown, checkout: vi.fn(), event: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ auth: async () => mocks.session }));
+// No test here reaches Stripe.
+vi.mock("@/lib/stripe/client", () => ({
+  getStripeForChurch: async () => ({
+    checkout: { sessions: { create: mocks.checkout } },
+    webhooks: { constructEvent: mocks.event },
+  }),
+  getStripeWebhookSecret: async () => "whsec_test",
+}));
+
+describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
+  let church: Church;
+  let other: Church;
+
+  beforeAll(async () => {
+    process.env.NEXTAUTH_SECRET = "test-secret";
+    church = await makeChurch();
+    other = await makeChurch();
+  });
+  afterAll(cleanUp);
+  beforeEach(() => {
+    mocks.checkout.mockReset().mockResolvedValue({ id: "cs_test", url: "https://pay.test/s" });
+  });
+
+  const address = { line1: "1 St", city: "T", region: "R", postalCode: "00000", country: "US" };
+  const line = (over: Record<string, unknown> = {}) => ({
+    itemId: church.itemId,
+    catalogId: church.catalogId,
+    itemName: "Plate",
+    quantity: 2,
+    basePrice: 1000,
+    modifiers: [],
+    totalPrice: 2000,
+    ...over,
+  });
+  const cart = (over: Record<string, unknown> = {}) => ({
+    churchSlug: church.slug,
+    customerName: "Guest",
+    items: [line()],
+    ...over,
+  });
+
+  const checkout = (body: unknown) => stripeCheckout(post("/api/storefront/stripe/checkout", body));
+
+  const orderRow = (id: string) =>
+    raw.order.findUniqueOrThrow({
+      where: { id },
+      include: { payments: true, deliveryInfo: true, events: true },
+    });
+
+  /** A DRAFT card order, and what Stripe was asked to charge for it. */
+  async function placed(over: Record<string, unknown> = {}) {
+    const res = await checkout(cart(over));
+    expect(res.status).toBe(200);
+    const [{ line_items, metadata }] = mocks.checkout.mock.calls.at(-1) ?? [];
+    const charged = (line_items as { quantity: number; price_data: { unit_amount: number } }[])
+      .map((item) => item.quantity * item.price_data.unit_amount)
+      .reduce((a, b) => a + b, 0);
+    return { orderId: metadata.orderId as string, charged };
+  }
+
+  async function notice(type: string, orderId: string) {
+    const metadata = { orderId, churchId: church.churchId };
+    const object = { metadata, amount_total: 2000, currency: "usd", payment_intent: "pi_1" };
+    mocks.event.mockReturnValue({ id: `evt_${orderId}`, type, data: { object } });
+    return stripeWebhook(
+      post(
+        "/api/webhooks/stripe",
+        { type, data: { object: { metadata } } },
+        { "stripe-signature": "sig" },
+      ),
+    );
+  }
+
+  it("charges exactly what the order records, fee and tip included", async () => {
+    const { orderId, charged } = await placed({
+      fulfillment: "DELIVERY",
+      zoneId: church.zoneId,
+      deliveryAddress: address,
+      tip: 150,
+    });
+
+    const order = await orderRow(orderId);
+    expect(charged).toBe(2450);
+    expect(order.total).toBe(charged);
+    expect(order.payments[0]?.amount).toBe(charged);
+  });
+
+  it.each(["PICKUP", "DINE_IN"])("charges no delivery fee for %s", async (fulfillment) => {
+    const { orderId, charged } = await placed({ fulfillment, zoneId: church.zoneId });
+
+    expect(charged).toBe(2000);
+    expect((await orderRow(orderId)).total).toBe(2000);
+  });
+
+  it("charges and records nothing for another church's zone", async () => {
+    const { orderId, charged } = await placed({
+      fulfillment: "DELIVERY",
+      zoneId: other.zoneId,
+      deliveryAddress: address,
+    });
+
+    expect(charged).toBe(2000);
+    expect((await orderRow(orderId)).deliveryInfo?.zoneId).toBeNull();
+  });
+
+  it("confirms a DRAFT order once it is paid", async () => {
+    const { orderId } = await placed();
+    expect((await orderRow(orderId)).status).toBe("DRAFT");
+
+    expect((await notice("checkout.session.completed", orderId)).status).toBe(200);
+
+    const order = await orderRow(orderId);
+    expect(order.status).toBe("CONFIRMED");
+    expect(order.payments[0]?.status).toBe("CAPTURED");
+  });
+
+  it("cancels a DRAFT order when its payment page expires", async () => {
+    const { orderId } = await placed();
+
+    expect((await notice("checkout.session.expired", orderId)).status).toBe(200);
+
+    expect((await orderRow(orderId)).status).toBe("CANCELED");
+  });
+
+  it.each([
+    ["a huge quantity", { items: [{ quantity: 1e12 }] }],
+    ["a huge tip", { tip: 1e15 }],
+    ["a tip that is text", { tip: "lots" }],
+    ["a date that is not one", { scheduledFor: "soon" }],
+    ["a date far in the future", { scheduledFor: "+200000-01-01T00:00:00Z" }],
+    ["a customer name that is not text", { customerName: { first: "a" } }],
+    ["notes that are not text", { notes: 5 }],
+    ["a phone that is not text", { phone: 5550000 }],
+    ["an email that is not text", { email: ["a@example.org"] }],
+    ["an item name that is not text", { items: [{ itemName: { x: 1 } }] }],
+    ["an address without a street", { fulfillment: "DELIVERY", deliveryAddress: { city: "T" } }],
+  ] as [string, Record<string, unknown>][])("answers 400 to %s", async (_what, over) => {
+    const items = (over.items as Record<string, unknown>[] | undefined)?.map((item) => line(item));
+    const body = cart({ ...over, ...(items && { items }) });
+    const before = await raw.order.count({ where: { churchId: church.churchId } });
+
+    const card = await checkout(body);
+    const cash = await guestOrder(post("/api/storefront/orders", body));
+
+    expect([card.status, cash.status]).toEqual([400, 400]);
+    expect((await card.json()).error).toContain("Check");
+    expect(await raw.order.count({ where: { churchId: church.churchId } })).toBe(before);
+  });
+
+  it("answers 400 to a staff order with a huge quantity", async () => {
+    mocks.session = { user: { id: "u", memberships: [] } };
+
+    const res = await staffOrder(
+      post("/api/orders", {
+        catalogId: church.catalogId,
+        channel: "PHONE",
+        fulfillment: "PICKUP",
+        customerName: "Caller",
+        paymentMethod: "CASH",
+        items: [{ itemId: church.itemId, itemName: "Plate", quantity: 1e12, unitPrice: 1 }],
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    mocks.session = null;
+  });
+});

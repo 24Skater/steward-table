@@ -23,8 +23,10 @@ export interface PricedLine {
   modifiers: { groupName: string; optionName: string; priceDelta: number }[];
 }
 
-export const UNAVAILABLE_LINES_MESSAGE =
-  "Something in this order is no longer on the menu. Remove it, add it again and retry.";
+const unavailable = (line: RequestedLine) => {
+  const what = line?.itemName ? `"${line.itemName}"` : "Something in your order";
+  return `${what} or one of its extras is no longer available. Remove it from your order and try again.`;
+};
 
 type MenuEntry = NonNullable<Awaited<ReturnType<typeof findEntry>>>;
 
@@ -45,7 +47,7 @@ function findEntry(churchId: string, line: RequestedLine, openOnly: boolean) {
           translations: true,
           defaultPrice: true,
           modifierGroups: {
-            where: { deletedAt: null, group: { churchId } },
+            where: { deletedAt: null, group: { churchId, deletedAt: null } },
             select: {
               group: {
                 select: {
@@ -127,14 +129,17 @@ async function priceLine(
 }
 
 /**
- * Every line priced, or null when any line is not on this church's menu.
+ * Every line priced, or the message naming a line that is not on this church's menu.
  * `openOnly` limits the public to catalogs that are taking orders.
  */
 export async function priceLines(
   churchId: string,
   lines: RequestedLine[],
   { openOnly }: { openOnly: boolean },
-): Promise<PricedLine[] | null> {
+): Promise<PricedLine[] | { error: string }> {
   const priced = await Promise.all(lines.map((line) => priceLine(churchId, line, openOnly)));
-  return priced.every((line): line is PricedLine => line !== null) ? priced : null;
+  const missing = priced.indexOf(null);
+  return missing === -1
+    ? (priced as PricedLine[])
+    : { error: unavailable(lines[missing] as RequestedLine) };
 }

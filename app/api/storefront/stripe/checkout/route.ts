@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
+import { orderInputError } from "@/lib/orders/check-input";
 import { setOrderPass } from "@/lib/orders/guest-pass";
-import { UNAVAILABLE_LINES_MESSAGE, priceLines } from "@/lib/orders/price-lines";
+import { priceLines } from "@/lib/orders/price-lines";
 import { getStripeForChurch } from "@/lib/stripe/client";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -57,6 +58,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
+  const invalid = orderInputError(body);
+  if (invalid) {
+    return NextResponse.json({ error: invalid }, { status: 400 });
+  }
+
   const {
     churchSlug,
     customerName,
@@ -110,8 +116,8 @@ export async function POST(req: NextRequest) {
   }
 
   const lines = await priceLines(church.id as string, items, { openOnly: true });
-  if (!lines) {
-    return NextResponse.json({ error: UNAVAILABLE_LINES_MESSAGE }, { status: 400 });
+  if (!Array.isArray(lines)) {
+    return NextResponse.json({ error: lines.error }, { status: 400 });
   }
 
   // Look up delivery zone if provided
@@ -121,7 +127,7 @@ export async function POST(req: NextRequest) {
         select: { id: true, feeCents: true },
       })
     : null;
-  const deliveryFeeCents = zone?.feeCents ?? 0;
+  const deliveryFeeCents = fulfillmentType === "DELIVERY" ? (zone?.feeCents ?? 0) : 0;
 
   // Find or create guest customer
   const phoneNormalized = phone?.replace(/\D/g, "") || null;

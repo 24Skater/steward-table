@@ -45,7 +45,7 @@ export async function GET(
   }
 
   const items = await db.catalogItem.findMany({
-    where: { catalogId, item: { churchId } },
+    where: { catalogId, item: { churchId, deletedAt: null } },
     orderBy: { sortOrder: "asc" },
     select: {
       itemId: true,

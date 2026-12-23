@@ -29,7 +29,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
       },
       items: {
         orderBy: { sortOrder: "asc" },
-        where: { isAvailable: true },
+        where: { isAvailable: true, deletedAt: null, item: { deletedAt: null } },
         select: {
           priceOverride: true,
           item: {
@@ -39,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
               defaultPrice: true,
               imageUrl: true,
               modifierGroups: {
-                where: { deletedAt: null },
+                where: { deletedAt: null, group: { deletedAt: null } },
                 orderBy: { sortOrder: "asc" },
                 select: {
                   group: {

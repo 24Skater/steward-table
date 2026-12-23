@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { type PricedLine, UNAVAILABLE_LINES_MESSAGE, priceLines } from "@/lib/orders/price-lines";
+import { MAX_LINES, MAX_NOTES, MAX_QUANTITY, MAX_TEXT } from "@/lib/orders/check-input";
+import { type PricedLine, priceLines } from "@/lib/orders/price-lines";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
@@ -12,15 +13,15 @@ const CreateOrderSchema = z.object({
   catalogId: z.string(),
   channel: z.enum(["PHONE", "IN_PERSON"]),
   fulfillment: z.enum(["PICKUP", "DELIVERY", "DINE_IN"]),
-  customerName: z.string().min(1),
-  customerPhone: z.string().optional(),
+  customerName: z.string().min(1).max(MAX_TEXT),
+  customerPhone: z.string().max(MAX_TEXT).optional(),
   customerEmail: z.string().email().optional(),
   items: z
     .array(
       z.object({
         itemId: z.string(),
-        itemName: z.string(),
-        quantity: z.number().int().min(1),
+        itemName: z.string().max(MAX_TEXT),
+        quantity: z.number().int().min(1).max(MAX_QUANTITY),
         unitPrice: z.number().int().min(0),
         modifierSnapshot: z
           .array(
@@ -32,8 +33,9 @@ const CreateOrderSchema = z.object({
           .default([]),
       }),
     )
-    .min(1),
-  notes: z.string().optional(),
+    .min(1)
+    .max(MAX_LINES),
+  notes: z.string().max(MAX_NOTES).optional(),
   paymentMethod: z.enum(["CASH", "ZELLE", "PAY_ON_PICKUP"]),
 });
 
@@ -50,7 +52,10 @@ function normalizeEmail(raw: string): string {
 }
 
 /** The lines as they will be stored, priced from the database. */
-async function priceOrder(churchId: string, body: CreateOrderInput): Promise<PricedLine[] | null> {
+async function priceOrder(
+  churchId: string,
+  body: CreateOrderInput,
+): Promise<PricedLine[] | { error: string }> {
   // Staff may take orders for a catalog that is not open to the public.
   return priceLines(
     churchId,
@@ -132,8 +137,8 @@ export async function POST(req: NextRequest) {
   const receiptLanguageVersion = settings?.receiptLanguageVersion ?? 1;
 
   const lines = await priceOrder(churchId, body);
-  if (!lines) {
-    return NextResponse.json({ error: UNAVAILABLE_LINES_MESSAGE }, { status: 400 });
+  if (!Array.isArray(lines)) {
+    return NextResponse.json({ error: lines.error }, { status: 400 });
   }
 
   // 8. Find or create customer
