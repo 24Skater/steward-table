@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
-import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import type { CatalogStatus } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -41,9 +41,8 @@ export async function PATCH(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m: SessionMembership) => m.churchId === catalog.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, catalog.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

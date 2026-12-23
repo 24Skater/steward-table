@@ -1,11 +1,11 @@
 import { auth } from "@/lib/auth";
-import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import {
   type CartItemPayload,
   type DeliveryAddressPayload,
   createStorefrontOrder,
 } from "@/lib/orders/create-storefront-order";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -48,9 +48,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Catalog not found" }, { status: 404 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m: SessionMembership) => m.churchId === catalog.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, catalog.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

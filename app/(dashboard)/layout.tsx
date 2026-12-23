@@ -3,6 +3,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { platformClient } from "@/lib/platform/entitlements";
 import { redirect } from "next/navigation";
 
 export default async function DashboardLayout({
@@ -30,7 +31,7 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex w-full h-screen overflow-hidden bg-slate-100">
-      <Sidebar churchName={church?.name} />
+      <Sidebar churchName={church?.name} hosted={platformClient() !== null} />
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>

@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { platformClient } from "@/lib/platform/entitlements";
+import { RESERVED_ADDRESSES, RESERVED_ADDRESS_MESSAGE } from "@/lib/platform/request-gate";
 import { can } from "@/lib/rbac/can";
 import { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -41,6 +42,10 @@ async function refuseSlugChange(churchId: string, slug: string): Promise<NextRes
       { error: "Your web address was chosen at signup and cannot be changed here." },
       { status: 409 },
     );
+  }
+
+  if (RESERVED_ADDRESSES.includes(slug)) {
+    return NextResponse.json({ error: RESERVED_ADDRESS_MESSAGE }, { status: 422 });
   }
 
   const format = newSlugSchema.safeParse(slug);

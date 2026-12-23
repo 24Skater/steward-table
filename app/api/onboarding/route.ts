@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { createDefaultKitchen } from "@/lib/kitchens/defaults";
+import { RESERVED_ADDRESSES, RESERVED_ADDRESS_MESSAGE } from "@/lib/platform/request-gate";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -45,6 +46,10 @@ export async function POST(req: NextRequest) {
   }
 
   const { churchName, slug, timezone, displayName, phone } = parsed.data;
+
+  if (RESERVED_ADDRESSES.includes(slug)) {
+    return NextResponse.json({ error: RESERVED_ADDRESS_MESSAGE }, { status: 422 });
+  }
 
   // Check slug uniqueness
   const existingChurch = await (db.church.findUnique as PrismaBypass)({

@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { createDefaultKitchen } from "@/lib/kitchens/defaults";
+import { RESERVED_ADDRESSES, RESERVED_ADDRESS_MESSAGE } from "@/lib/platform/request-gate";
 import { type NextRequest, NextResponse } from "next/server";
 
 const SLUG_REGEX = /^[a-z0-9-]{3,50}$/;
@@ -31,6 +32,10 @@ export async function POST(req: NextRequest) {
       { error: "Slug must be 3-50 lowercase letters, numbers, or hyphens" },
       { status: 400 },
     );
+  }
+
+  if (RESERVED_ADDRESSES.includes(slug)) {
+    return NextResponse.json({ error: RESERVED_ADDRESS_MESSAGE }, { status: 400 });
   }
 
   const resolvedTimezone =

@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
-import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -31,9 +31,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ it
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m: SessionMembership) => m.churchId === existing.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, existing.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -77,7 +76,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ it
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ itemId: string }> },
 ) {
   const session = await auth();
@@ -92,9 +91,8 @@ export async function DELETE(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m: SessionMembership) => m.churchId === existing.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, existing.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

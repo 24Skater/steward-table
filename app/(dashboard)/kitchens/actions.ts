@@ -3,6 +3,7 @@
 import { requireAuth } from "@/lib/auth/helpers";
 import { db } from "@/lib/db";
 import { generateUniqueKitchenSlug } from "@/lib/kitchens/slug";
+import { checkEntitlement } from "@/lib/platform/entitlements";
 import { can } from "@/lib/rbac/can";
 import { revalidatePath } from "next/cache";
 
@@ -16,6 +17,11 @@ async function requireCatalogEdit() {
     roles: membership.roles,
   });
   if (!result.allowed) throw new Error(result.reason ?? "Forbidden");
+  // An action can be posted to any address, so the middleware cannot be the only check.
+  const entitlement = await checkEntitlement(membership.churchId, true);
+  if (!entitlement.allow) {
+    throw new Error("Your church's account is read-only or has no access to Table.");
+  }
   return membership.churchId;
 }
 

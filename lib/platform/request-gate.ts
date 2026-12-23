@@ -68,7 +68,47 @@ const DASHBOARD_PREFIXES = [
   "/drivers",
   "/settings",
   "/reports",
+  "/d",
 ] as const;
+
+/**
+ * Staff sections that leave room for a storefront with the same address: it is
+ * /{slug}/..., so /menu/cart belongs to the church "menu", not to staff. Only
+ * existing churches have one (see RESERVED_ADDRESSES), and the exact address
+ * still opens the staff page.
+ */
+const SHARED_PREFIXES = [
+  "/menu",
+  "/modifier-groups",
+  "/fundraisers",
+  "/kitchens",
+  "/team",
+  "/deliveries",
+  "/profile",
+] as const;
+
+/**
+ * Addresses no new church may take: its storefront would be hidden behind a
+ * staff page, the API or sign-in.
+ */
+export const RESERVED_ADDRESSES: readonly string[] = [
+  ...DASHBOARD_PREFIXES,
+  ...SHARED_PREFIXES,
+  "/api",
+  "/auth",
+].map((prefix) => prefix.slice(1));
+
+export const RESERVED_ADDRESS_MESSAGE =
+  "That address is used by the app itself. Please choose another.";
+
+/** What can follow the address in a storefront URL. */
+const STOREFRONT_SECTIONS = ["menu", "cart", "checkout", "order", "orders", "welcome", "auth"];
+
+function isStaffPage(pathname: string): boolean {
+  if (DASHBOARD_PREFIXES.some((prefix) => isUnder(pathname, prefix))) return true;
+  if (!SHARED_PREFIXES.some((prefix) => isUnder(pathname, prefix))) return false;
+  return !STOREFRONT_SECTIONS.includes(pathname.split("/")[2] ?? "");
+}
 
 /**
  * Prefix match on a path *segment* boundary.
@@ -87,7 +127,7 @@ export function gateFor(pathname: string): GateDecision {
     return { gate: "bypass" };
   }
 
-  if (DASHBOARD_PREFIXES.some((prefix) => isUnder(pathname, prefix))) {
+  if (isStaffPage(pathname)) {
     return { gate: "session-required" };
   }
 

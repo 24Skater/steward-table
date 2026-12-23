@@ -1,8 +1,9 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { refusalFor } from "@/lib/platform/church-access";
 import { type NextRequest, NextResponse } from "next/server";
 
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
@@ -30,6 +31,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ to
   if (invitation.status === "ACCEPTED") {
     return NextResponse.json({ error: "Invitation already accepted" }, { status: 409 });
   }
+
+  const refusal = await refusalFor(invitation.churchId, req.method);
+  if (refusal) return refusal;
 
   const existing = await (db.membership.findFirst as PrismaBypass)({
     where: { userId: session.user.id, churchId: invitation.churchId },

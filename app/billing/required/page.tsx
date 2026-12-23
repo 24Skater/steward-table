@@ -77,6 +77,14 @@ export default async function BillingRequiredPage({
           >
             Back
           </Link>
+
+          {/* Every page with a sidebar sends a church without access here. */}
+          <a
+            href="/auth/signout?callbackUrl=/auth/sign-in"
+            className="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+          >
+            Sign out
+          </a>
         </div>
       </div>
     </main>

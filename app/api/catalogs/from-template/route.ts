@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
-import type { SessionMembership } from "@/lib/auth/types";
 import { CATALOG_TEMPLATE_MAP } from "@/lib/catalog-templates";
 import { db } from "@/lib/db";
+import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -26,9 +26,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unknown template key" }, { status: 400 });
   }
 
-  const membership = session.user.memberships?.find(
-    (m: SessionMembership) => m.churchId === body.churchId && m.status === "ACTIVE",
-  );
+  const membership = await membershipFor(session.user.memberships, body.churchId, req.method);
+  if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
