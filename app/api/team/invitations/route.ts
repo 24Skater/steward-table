@@ -72,7 +72,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
   }
 
-  // A suspended or removed member may be invited back; an active one may not.
+  // A suspended or removed member may be invited back; an active one may not,
+  // and a former owner only by an owner, who alone may decide their new role.
   const existingUser = await (db.user.findUnique as PrismaBypass)({
     where: { email: emailLower },
     select: { id: true },
@@ -84,14 +85,19 @@ export async function POST(req: NextRequest) {
       where: {
         userId: existingUser.id,
         churchId: membership.churchId,
-        status: "ACTIVE",
       },
       _bypassTenancyCheck: true,
     });
-    if (existingMembership) {
+    if (existingMembership?.status === "ACTIVE") {
       return NextResponse.json(
         { error: "This user already has an active membership" },
         { status: 409 },
+      );
+    }
+    if (existingMembership?.roles.includes("OWNER") && !membership.roles.includes("OWNER")) {
+      return NextResponse.json(
+        { error: "This person was an owner of this church. Only an owner can invite them back." },
+        { status: 403 },
       );
     }
   }

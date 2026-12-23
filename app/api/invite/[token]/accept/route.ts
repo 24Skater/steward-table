@@ -39,6 +39,15 @@ function blockedBy(existing: Membership, invitation: Invitation): NextResponse |
   return null;
 }
 
+/** Only an owner's invitation may bring a former owner back with another role. */
+async function lowersAnOwner(existing: Membership, { churchId, sentById }: Invitation) {
+  if (!existing.roles.includes("OWNER")) return false;
+  const sender = await db.membership.findFirst({
+    where: { churchId, userId: sentById, status: "ACTIVE" },
+  });
+  return !sender?.roles.includes("OWNER");
+}
+
 /** False when another request used the invitation first. */
 function join(userId: string, { token, churchId, role }: Invitation): Promise<boolean> {
   return db.$transaction(async (tx) => {
@@ -85,6 +94,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   });
   const blocked = existing && blockedBy(existing, invitation);
   if (blocked) return blocked;
+  if (existing && (await lowersAnOwner(existing, invitation))) {
+    return refuse(
+      "You were an owner of this church. Ask a current owner to send you a new invitation.",
+      403,
+    );
+  }
 
   if (!(await join(session.user.id, invitation))) {
     return refuse("Invitation already accepted", 409);

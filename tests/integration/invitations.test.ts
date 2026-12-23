@@ -13,8 +13,19 @@ import {
   sessionFor,
 } from "./two-churches";
 
-const mocks = vi.hoisted(() => ({ session: null as unknown }));
+const mocks = vi.hoisted(() => ({
+  session: null as unknown,
+  meanwhile: null as null | (() => Promise<unknown>),
+}));
 vi.mock("@/lib/auth", () => ({ auth: async () => mocks.session }));
+// Runs after the route has read the invitation and before it uses it.
+vi.mock("@/lib/platform/church-access", async (original) => ({
+  ...(await original<typeof import("@/lib/platform/church-access")>()),
+  refusalFor: async () => {
+    await mocks.meanwhile?.();
+    return null;
+  },
+}));
 
 describe.skipIf(!process.env.DATABASE_URL)("invitations", () => {
   let church: Church;
@@ -149,5 +160,100 @@ describe.skipIf(!process.env.DATABASE_URL)("invitations", () => {
       where: { email: "no-mail@example.org", churchId: church.churchId },
     });
     expect((await res.json()).inviteUrl).toContain(`/invite/${row.token}`);
+  });
+
+  const expire = (token: string) =>
+    raw.invitation.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 1000) } });
+
+  it("refuses a pending invitation past its date", async () => {
+    const user = await makeUser("stale");
+    const token = await invitationFor(user.email ?? "");
+    await expire(token);
+
+    expect((await acceptAs(user.id, token)).status).toBe(410);
+    expect(await membershipOf(user.id)).toBeNull();
+  });
+
+  it("does not use an invitation that expires while being accepted", async () => {
+    const user = await makeUser("expiring");
+    const token = await invitationFor(user.email ?? "");
+    mocks.meanwhile = () => expire(token);
+
+    const res = await acceptAs(user.id, token);
+    mocks.meanwhile = null;
+
+    expect(res.status).toBe(409);
+    expect(await membershipOf(user.id)).toBeNull();
+  });
+
+  async function inviteAs(role: Role | null, email: string, invited: Role = "VIEWER") {
+    mocks.session = null;
+    if (role) {
+      const user = await makeUser("inviter");
+      await raw.membership.create({
+        data: { userId: user.id, churchId: church.churchId, roles: [role] },
+      });
+      mocks.session = await sessionFor(user.id);
+    }
+    return invite(post("/api/team/invitations", { email, role: invited }));
+  }
+
+  it.each([
+    [null, 401],
+    ["VIEWER", 403],
+    ["COOK", 403],
+    ["DRIVER", 403],
+    ["STAFF", 403],
+    ["ADMIN", 201],
+    ["OWNER", 201],
+  ] as const)("answers %s inviting with %i", async (role, status) => {
+    const email = `invite-by-${role?.toLowerCase()}-${church.slug}@example.org`;
+
+    expect((await inviteAs(role, email)).status).toBe(status);
+    expect(await raw.invitation.count({ where: { email } })).toBe(status === 201 ? 1 : 0);
+  });
+
+  it("never invites somebody as an owner", async () => {
+    const res = await inviteAs("OWNER", `boss-${church.slug}@example.org`, "OWNER");
+
+    expect(res.status).toBe(400);
+  });
+
+  async function formerOwner(status: "SUSPENDED" | "REMOVED") {
+    const user = await makeUser("former-owner");
+    await raw.membership.create({
+      data: { userId: user.id, churchId: church.churchId, roles: ["OWNER"], status },
+    });
+    return user;
+  }
+
+  it.each(["SUSPENDED", "REMOVED"] as const)(
+    "lets only an owner invite back a %s owner",
+    async (status) => {
+      const user = await formerOwner(status);
+
+      const refused = await inviteAs("ADMIN", user.email ?? "");
+
+      expect(refused.status).toBe(403);
+      expect((await refused.json()).error).toContain("Only an owner");
+      expect((await inviteAs("OWNER", user.email ?? "")).status).toBe(201);
+    },
+  );
+
+  it.each([
+    ["ADMIN", 403, "OWNER"],
+    ["OWNER", 200, "VIEWER"],
+  ] as const)("checks who sent a former owner's invitation: %s", async (role, status, left) => {
+    const user = await formerOwner("REMOVED");
+    const sender = await makeUser("sender");
+    await raw.membership.create({
+      data: { userId: sender.id, churchId: church.churchId, roles: [role] },
+    });
+    // Sent after the removal, as an address the lookup at invite time missed would be.
+    const token = await invitationFor(user.email ?? "", "VIEWER");
+    await raw.invitation.update({ where: { token }, data: { sentById: sender.id } });
+
+    expect((await acceptAs(user.id, token)).status).toBe(status);
+    expect(await membershipOf(user.id)).toMatchObject({ roles: [left] });
   });
 });
