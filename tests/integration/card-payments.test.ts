@@ -123,6 +123,21 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(order.payments[0]?.status).toBe("CAPTURED");
   });
 
+  // The README tells a church to resend the event for orders an earlier version left like this.
+  it("confirms a paid order stuck in DRAFT when the event is sent again", async () => {
+    const { orderId } = await placed();
+    await raw.payment.updateMany({ where: { orderId }, data: { status: "CAPTURED" } });
+    const stuck = await raw.$queryRaw<{ number: number }[]>`
+      SELECT o."churchId", o.number, o."createdAt", p.amount
+      FROM orders o JOIN payments p ON p."orderId" = o.id
+      WHERE o.status = 'DRAFT' AND p.status = 'CAPTURED' AND o.id = ${orderId}`;
+    expect(stuck).toHaveLength(1);
+
+    expect((await notice("checkout.session.completed", orderId)).status).toBe(200);
+
+    expect((await orderRow(orderId)).status).toBe("CONFIRMED");
+  });
+
   it("cancels a DRAFT order when its payment page expires", async () => {
     const { orderId } = await placed();
 
