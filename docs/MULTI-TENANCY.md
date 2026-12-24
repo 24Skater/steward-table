@@ -93,6 +93,11 @@ the full address to copy into Stripe). Each host serves only its own church:
 - churches are not created from a host, so onboarding is off; create them with
   `POST /api/internal/provision`.
 
+That call makes its `ownerEmail` the new church's owner, with no password. The
+owner signs in at the church's address with an emailed link, or with a single
+sign-on that has verified the address. Calling it again for a church with no
+active owner adds one.
+
 Links are built from the church's stored address, never from the request. The
 proxy must pass the `Host` header through and overwrite `X-Forwarded-Host` and
 `X-Forwarded-Proto`: sign-in links are written from them. A request whose
