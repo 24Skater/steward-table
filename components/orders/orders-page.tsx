@@ -1,6 +1,7 @@
 "use client";
 
 import type { DateRange } from "@/app/(dashboard)/orders/page";
+import { changeStatuses } from "@/components/orders/bulk-status";
 import type { OrderStatus } from "@prisma/client";
 import { Download } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -290,6 +291,29 @@ function BulkActionBar({
   );
 }
 
+function BulkFailures({ failures, onClose }: { failures: string[]; onClose: () => void }) {
+  if (failures.length === 0) return null;
+  return (
+    <div
+      role="alert"
+      className="fixed bottom-24 left-4 right-4 sm:left-auto sm:max-w-md z-50 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-lg"
+    >
+      <p className="font-semibold">
+        {failures.length === 1 ? "1 order was" : `${failures.length} orders were`} not changed
+      </p>
+      <ul className="mt-1 max-h-48 overflow-y-auto">
+        {failures.map((failure, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole
+          <li key={i}>{failure}</li>
+        ))}
+      </ul>
+      <button type="button" onClick={onClose} className="mt-2 underline">
+        Close
+      </button>
+    </div>
+  );
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPageProps) {
@@ -299,6 +323,7 @@ export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPage
   const [newOrderOpen, setNewOrderOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkLoading, setIsBulkLoading] = useState(false);
+  const [bulkFailures, setBulkFailures] = useState<string[]>([]);
 
   const { liveStatusCounts, isLive, flashTab } = useOrdersSse();
 
@@ -349,15 +374,14 @@ export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPage
   async function handleBulkAction() {
     if (!bulkAction || isBulkLoading || selectedOrders.length === 0) return;
     setIsBulkLoading(true);
+    setBulkFailures([]);
     try {
-      await fetch("/api/orders/bulk-status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderIds: selectedOrders.map((o) => o.id),
-          targetStatus: bulkAction.targetStatus,
-        }),
-      });
+      setBulkFailures(
+        await changeStatuses(
+          selectedOrders.map((o) => o.id),
+          bulkAction.targetStatus,
+        ),
+      );
       setSelectedIds(new Set());
       router.refresh();
     } finally {
@@ -382,7 +406,7 @@ export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPage
       {/* Filter tabs + search + export */}
       <div className="px-6 pt-4 pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between bg-white border-b border-slate-200">
         {/* Segmented control */}
-        <div className="flex gap-1 p-1 bg-slate-100 rounded-lg w-fit overflow-x-auto">
+        <div className="flex gap-1 p-1 bg-slate-100 rounded-lg w-fit max-w-full overflow-x-auto">
           {tabs.map((tab) => {
             const serverCount = tab !== "all" ? filterOrders(orders, tab).length : orders.length;
             const isActive = activeTab === tab;
@@ -555,6 +579,8 @@ export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPage
           </>
         )}
       </div>
+
+      <BulkFailures failures={bulkFailures} onClose={() => setBulkFailures([])} />
 
       {/* Bulk action floating bar */}
       {selectedIds.size > 0 && (

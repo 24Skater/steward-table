@@ -365,7 +365,11 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
     const id = await paid();
 
     expect((await setStatus(id, "REFUNDED")).status).toBe(403);
-    expect(await bulk(id, "REFUNDED")).toEqual({ updated: 0, failed: 1 });
+    expect(await bulk(id, "REFUNDED")).toEqual({
+      updated: 0,
+      failed: 1,
+      failures: expect.any(Array),
+    });
     expect((await refundAll(id)).status).toBe(403);
     expect(stripe.create).not.toHaveBeenCalled();
     expect((await row(id)).status).toBe("COMPLETED");
@@ -389,7 +393,8 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
     ],
     [
       "in bulk",
-      async (id: string) => expect(await bulk(id, "REFUNDED")).toEqual({ updated: 1, failed: 0 }),
+      async (id: string) =>
+        expect(await bulk(id, "REFUNDED")).toEqual({ updated: 1, failed: 0, failures: [] }),
     ],
   ])("lets staff within their limit refund %s, and pays it back", async (_where, mark) => {
     stripe.state.session = staff;
@@ -407,7 +412,11 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
     const id = await paid("IN_KITCHEN");
 
     expect((await setStatus(id, "CANCELED")).status).toBe(403);
-    expect(await bulk(id, "CANCELED")).toEqual({ updated: 0, failed: 1 });
+    expect(await bulk(id, "CANCELED")).toEqual({
+      updated: 0,
+      failed: 1,
+      failures: expect.any(Array),
+    });
     expect((await row(id)).status).toBe("IN_KITCHEN");
   });
 

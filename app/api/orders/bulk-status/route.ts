@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
-import { transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { closePaymentPage } from "@/lib/payments/close-payment-page";
 import { refundBeforeMarking } from "@/lib/payments/refund-before-marking";
 import { can, statusAction } from "@/lib/rbac/can";
@@ -23,6 +23,8 @@ const VALID_ORDER_STATUSES = new Set<string>([
   "CANCELED",
   "REFUNDED",
 ]);
+
+const words = (status: string) => status.toLowerCase().replaceAll("_", " ");
 
 export async function POST(req: NextRequest) {
   const session = await auth();
@@ -84,21 +86,22 @@ export async function POST(req: NextRequest) {
       id: { in: ids },
       churchId,
     },
-    select: { id: true, status: true, createdAt: true },
+    select: { id: true, number: true, status: true, createdAt: true },
     _bypassTenancyCheck: true,
-  })) as Array<{ id: string; status: OrderStatus; createdAt: Date }>;
+  })) as Array<{ id: string; number: number; status: OrderStatus; createdAt: Date }>;
 
   const owned = new Map(ownedOrders.map((o) => [o.id, o]));
 
   let updated = 0;
-  let failed = 0;
+  const failures: string[] = [];
 
   for (const orderId of ids) {
     const order = owned.get(orderId);
     if (!order) {
-      failed++;
+      failures.push("An order was not found. Reload the page.");
       continue;
     }
+    const fail = (why: string) => failures.push(`Order #${order.number}: ${why}`);
     try {
       if (action === "order.cancel") {
         const rule = await can(action, {
@@ -107,7 +110,7 @@ export async function POST(req: NextRequest) {
           orderCreatedAt: order.createdAt,
         });
         if (!rule.allowed) {
-          failed++;
+          fail("your role cannot cancel it now. Ask an administrator.");
           continue;
         }
       }
@@ -121,7 +124,7 @@ export async function POST(req: NextRequest) {
           roles: activeMembership.roles,
         });
         if (!refunded.ok) {
-          failed++;
+          fail(refunded.error);
           continue;
         }
       }
@@ -133,10 +136,15 @@ export async function POST(req: NextRequest) {
       });
       if (targetStatus === "CANCELED") await closePaymentPage(orderId, churchId);
       updated++;
-    } catch {
-      failed++;
+    } catch (err) {
+      if (err instanceof InvalidTransitionError) {
+        fail(`it is ${words(order.status)}, so it cannot be changed to ${words(targetStatus)}.`);
+      } else {
+        console.error("[bulk-status] change failed", { orderId, err });
+        fail("something went wrong. Reload the page and check it.");
+      }
     }
   }
 
-  return NextResponse.json({ updated, failed });
+  return NextResponse.json({ updated, failed: failures.length, failures });
 }
