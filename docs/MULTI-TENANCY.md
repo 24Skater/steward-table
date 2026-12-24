@@ -94,7 +94,17 @@ the full address to copy into Stripe). Each host serves only its own church:
   `POST /api/internal/provision`.
 
 Links are built from the church's stored address, never from the request. The
-proxy must pass the `Host` header through and overwrite `X-Forwarded-Host`.
+proxy must pass the `Host` header through and overwrite `X-Forwarded-Host` and
+`X-Forwarded-Proto`: sign-in links are written from them. A request whose
+forwarded host differs from `Host`, or whose forwarded scheme is not `http` or
+`https`, is not found. A chain of proxies that sends a list such as
+`https, http` can browse, but cannot sign in: have the outermost proxy send one
+value.
+
+Without `PLATFORM_CHURCH_HOST`, set `NEXTAUTH_URL`. With `AUTH_TRUST_HOST` and no
+`NEXTAUTH_URL`, sign-in links follow those two headers, so anyone who can reach
+the app without a proxy that overwrites them can choose where a link points.
+
 Register the sign-in callback of any provider for every host
 (`https://*.example.org/auth/callback/<provider>`, where the provider allows a
 wildcard). Google does not, so use email, password or an identity provider that

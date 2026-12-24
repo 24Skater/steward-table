@@ -7,6 +7,8 @@
 
 const PLACEHOLDER = "{slug}";
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+/** Nothing, "https", or the "https, http" a chain of proxies leaves. */
+const FORWARDED_SCHEME = /^(https?(\s*,\s*https?)*)?$/i;
 
 function template(): string | null {
   return process.env.PLATFORM_CHURCH_HOST?.trim().toLowerCase() || null;
@@ -35,6 +37,8 @@ export function slugFromHost(headers: Headers): string | null {
   // Auth.js writes sign-in links with the forwarded host, so it has to agree.
   const forwarded = headers.get("x-forwarded-host")?.toLowerCase();
   if (!host || (forwarded && forwarded !== host)) return null;
+  // Auth.js puts this in front of the host, so anything else can name another one.
+  if (!FORWARDED_SCHEME.test(headers.get("x-forwarded-proto") ?? "")) return null;
 
   const [before, after] = template()?.split(PLACEHOLDER) ?? [];
   if (before === undefined || after === undefined) return null;

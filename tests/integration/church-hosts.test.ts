@@ -185,6 +185,15 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
     expect(res.status).toBe(404);
   });
 
+  it("believes no forwarded scheme but http and https", async () => {
+    const status = async (proto: string) =>
+      (await visit(hostOf(a), "/auth/sign-in", "POST", { "x-forwarded-proto": proto })).status;
+    for (const proto of ["https", "http", "https,http", "https, http"]) {
+      expect(await status(proto)).toBe(200);
+    }
+    expect(await status("https://evil.test/x?")).toBe(404);
+  });
+
   it("leaves the console, the scheduler and Stripe able to call by any name", async () => {
     for (const path of [
       "/api/internal/provision",
