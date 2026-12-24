@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth/index";
 import { db } from "@/lib/db";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import type { OrderStatus } from "@prisma/client";
 import type { NextRequest } from "next/server";
 
@@ -90,6 +91,11 @@ export async function GET(req: NextRequest) {
 
   if (!membership) {
     return new Response("No active membership", { status: 403 });
+  }
+
+  // An order's id opens the guest's note on the public order page.
+  if (!(await mayHandleCustomers(session.user.id, membership))) {
+    return new Response("Forbidden", { status: 403 });
   }
 
   const churchId = membership.churchId;

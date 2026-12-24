@@ -11,6 +11,7 @@ import { GET as customerOrders } from "@/app/api/customers/[customerId]/orders/r
 import { GET as lookup } from "@/app/api/customers/lookup/route";
 import { GET as customers } from "@/app/api/customers/route";
 import { GET as exportOrders } from "@/app/api/orders/export/route";
+import { GET as orderStream } from "@/app/api/sse/orders/route";
 import type { Role } from "@/lib/auth/types";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -114,6 +115,18 @@ describe.skipIf(!process.env.DATABASE_URL)("who sees a customer's details", () =
     ["phone lookup", () => lookup(request("/api/customers/lookup?phone=5550100555"))],
     ["a customer's orders", () => customerOrders(request("/x"), params({ customerId }))],
     ["the order export", () => exportOrders(request("/api/orders/export"))],
+    // Its order ids open the guest's note on the public order page.
+    [
+      "the new-order stream",
+      async () => {
+        const gone = new AbortController();
+        const res = await orderStream(
+          new NextRequest("http://localhost/api/sse/orders", { signal: gone.signal }),
+        );
+        gone.abort();
+        return res;
+      },
+    ],
   ];
 
   describe.each(apis)("%s", (_what, ask) => {

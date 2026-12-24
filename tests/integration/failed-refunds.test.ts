@@ -1,6 +1,5 @@
 import { POST as refundRoute } from "@/app/api/orders/[orderId]/refund/route";
 import { POST as webhook } from "@/app/api/webhooks/stripe/route";
-import { retryRefunds } from "@/lib/payments/retry-refunds";
 import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 import type { OrderStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -143,6 +142,19 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
     };
   }
 
+  /** What has been written while somebody else holds the order's lock. */
+  async function whileLocked(orderId: string, work: () => Promise<unknown>) {
+    let running: Promise<unknown> = Promise.resolve();
+    const seen = await raw.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
+      running = work();
+      await new Promise((done) => setTimeout(done, 700));
+      return state(orderId);
+    });
+    await running;
+    return seen;
+  }
+
   const retry = (orderId: string, expectedRefundedCents = 0) =>
     refundRoute(
       post(`/api/orders/${orderId}/refund`, { refundAll: true, expectedRefundedCents }),
@@ -180,12 +192,9 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
     ]);
     await failed(intent, `re_${run}_canceled`);
 
-    await retryRefunds();
-    // The sweep serves every church here, so only this order's payment is asked about.
-    expect(mocks.create).not.toHaveBeenCalledWith(
-      expect.objectContaining({ payment_intent: intent }),
-      expect.anything(),
-    );
+    // The sweep only takes captured payments. It is not run here: it serves every
+    // church, and would take the orders other test files are counting.
+    expect(await state(orderId)).toMatchObject({ payment: "PARTIALLY_REFUNDED" });
 
     mocks.create.mockResolvedValue({ id: `re_again_canceled${run}`, status: "succeeded" });
     expect((await retry(orderId)).status).toBe(200);
@@ -228,6 +237,16 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
 
     mocks.create.mockResolvedValue({ id: `re_again_unnamed${run}`, status: "succeeded" });
     expect((await retry(orderId)).status).toBe(200);
+  });
+
+  it("waits for the order's lock before recording an automatic refund", async () => {
+    // Not CANCELED: a sweep run by another test file would take it.
+    const { orderId } = await paid("COMPLETED", "CAPTURED");
+    mocks.create.mockResolvedValue({ id: `re_${run}_locked`, status: "succeeded", amount: 1000 });
+
+    const seen = await whileLocked(orderId, () => refundCapturedPayment(orderId));
+    expect(seen).toMatchObject({ payment: "CAPTURED", refunds: [] });
+    expect(await state(orderId)).toMatchObject({ payment: "REFUNDED", refunds: ["COMPLETED"] });
   });
 
   it("ignores a payment this app does not know", async () => {
