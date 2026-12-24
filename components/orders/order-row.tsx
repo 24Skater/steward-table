@@ -30,6 +30,8 @@ export interface OrderRowData {
 }
 
 interface OrderRowProps {
+  /** The church's zone: its times are shown, whatever this device is set to. */
+  timeZone: string | null;
   order: OrderRowData;
   drivers?: DriverOption[];
 }
@@ -43,7 +45,7 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-export function OrderRow({ order, drivers = [] }: OrderRowProps) {
+export function OrderRow({ order, drivers = [], timeZone }: OrderRowProps) {
   const router = useRouter();
   const [inFlight, setInFlight] = useState(false);
   const [driverInFlight, setDriverInFlight] = useState(false);
@@ -129,7 +131,7 @@ export function OrderRow({ order, drivers = [] }: OrderRowProps) {
             isFutureScheduled ? "text-amber-500 font-medium" : "text-slate-400",
           ].join(" ")}
         >
-          {formatOrderTime(displayTime)}
+          {formatOrderTime(displayTime, timeZone)}
         </span>
       </td>
 

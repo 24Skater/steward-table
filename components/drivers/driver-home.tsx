@@ -1,16 +1,14 @@
 "use client";
 
 import type { AssignedDelivery, AvailableDelivery } from "@/app/(driver)/d/page";
+import { formatIn } from "@/lib/time/church-time";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-function formatScheduled(iso: string | null): string {
+function formatScheduled(iso: string | null, timeZone: string | null): string {
   if (!iso) return "ASAP";
-  return new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return formatIn(timeZone, new Date(iso), { hour: "numeric", minute: "2-digit" });
 }
 
 function buildMapsUrl(addr: string): string {
@@ -128,11 +126,12 @@ function AssignedCard({ delivery, onAction, inFlight }: AssignedCardProps) {
 }
 
 interface AvailableCardProps {
+  timeZone: string | null;
   delivery: AvailableDelivery;
   onClaim: (orderId: string) => Promise<"claimed" | "taken">;
 }
 
-function AvailableCard({ delivery, onClaim }: AvailableCardProps) {
+function AvailableCard({ delivery, onClaim, timeZone }: AvailableCardProps) {
   const [state, setState] = useState<"idle" | "claiming" | "taken">("idle");
 
   async function handleClaim() {
@@ -157,7 +156,9 @@ function AvailableCard({ delivery, onClaim }: AvailableCardProps) {
           Order #{delivery.number}
           {delivery.city ? ` · ${delivery.city}` : ""}
         </span>
-        <span className="text-xs text-slate-400">{formatScheduled(delivery.scheduledFor)}</span>
+        <span className="text-xs text-slate-400">
+          {formatScheduled(delivery.scheduledFor, timeZone)}
+        </span>
       </div>
 
       <div className="px-4 pb-4 space-y-3">
@@ -186,11 +187,13 @@ function AvailableCard({ delivery, onClaim }: AvailableCardProps) {
 }
 
 interface DriverHomeProps {
+  /** The church's zone: its times are shown, whatever this device is set to. */
+  timeZone: string | null;
   assigned: AssignedDelivery[];
   available: AvailableDelivery[];
 }
 
-export function DriverHome({ assigned, available }: DriverHomeProps) {
+export function DriverHome({ assigned, available, timeZone }: DriverHomeProps) {
   const router = useRouter();
   const [actionInFlight, setActionInFlight] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -340,7 +343,7 @@ export function DriverHome({ assigned, available }: DriverHomeProps) {
         ) : (
           <div className="space-y-3">
             {available.map((d) => (
-              <AvailableCard key={d.id} delivery={d} onClaim={handleClaim} />
+              <AvailableCard key={d.id} delivery={d} onClaim={handleClaim} timeZone={timeZone} />
             ))}
           </div>
         )}

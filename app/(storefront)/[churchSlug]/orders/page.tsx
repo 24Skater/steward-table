@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatIn } from "@/lib/time/church-time";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -11,8 +12,8 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function formatDate(date: Date): string {
-  return date.toLocaleDateString("en-US", {
+function formatDate(date: Date, zone: string): string {
+  return formatIn(zone, date, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -57,7 +58,7 @@ export default async function OrderHistoryPage({ params }: OrderHistoryPageProps
 
   const church = await db.church.findFirst({
     where: { slug: churchSlug, status: "ACTIVE" },
-    select: { id: true, name: true },
+    select: { id: true, name: true, timezone: true },
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore bypass tenancy for public storefront church lookup
     _bypassTenancyCheck: true,
@@ -153,7 +154,9 @@ export default async function OrderHistoryPage({ params }: OrderHistoryPageProps
                 </div>
 
                 <div className="mt-1 flex items-center justify-between">
-                  <p className="text-sm text-slate-500">{formatDate(order.createdAt)}</p>
+                  <p className="text-sm text-slate-500">
+                    {formatDate(order.createdAt, church.timezone)}
+                  </p>
                   <p className="text-sm font-semibold text-slate-700">{formatCents(order.total)}</p>
                 </div>
 

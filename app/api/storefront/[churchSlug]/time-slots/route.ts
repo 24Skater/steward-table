@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { pickupSettings } from "@/lib/orders/pickup-time";
+import { pickupSettings, slotTimes } from "@/lib/orders/pickup-time";
+import { churchDay, zoneOrUndefined } from "@/lib/time/church-time";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface TimeSlot {
@@ -10,35 +11,11 @@ interface TimeSlot {
 
 const BUFFER_MINUTES = 30;
 
-function pad(n: number): string {
-  return n.toString().padStart(2, "0");
-}
-
-function formatLabel(date: Date): string {
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
+/** "15:30" as "3:30 PM". */
+function formatLabel(time: string): string {
+  const hours = Number(time.slice(0, 2));
   const period = hours < 12 ? "AM" : "PM";
-  const displayHour = hours % 12 === 0 ? 12 : hours % 12;
-  return `${displayHour}:${pad(minutes)} ${period}`;
-}
-
-function parseISODate(dateStr: string): Date | null {
-  // Expect YYYY-MM-DD
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-  if (!match) return null;
-  const year = Number.parseInt(match[1] ?? "", 10);
-  const month = Number.parseInt(match[2] ?? "", 10) - 1;
-  const day = Number.parseInt(match[3] ?? "", 10);
-  const d = new Date(year, month, day, 0, 0, 0, 0);
-  if (Number.isNaN(d.getTime())) return null;
-  return d;
-}
-
-function toISOLocalString(date: Date): string {
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}:00`
-  );
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${time.slice(3, 5)} ${period}`;
 }
 
 export async function GET(
@@ -49,7 +26,7 @@ export async function GET(
 
   const church = await (db.church.findFirst as PrismaBypass)({
     where: { slug: churchSlug, status: "ACTIVE" },
-    select: { id: true, settings: { select: { brandTokens: true } } },
+    select: { id: true, timezone: true, settings: { select: { brandTokens: true } } },
     _bypassTenancyCheck: true,
   });
 
@@ -57,113 +34,43 @@ export async function GET(
     return NextResponse.json({ error: "Church not found" }, { status: 404 });
   }
 
-  const searchParams = req.nextUrl.searchParams;
-  const dateParam = searchParams.get("date");
-
   const now = new Date();
-  const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const targetDateStr = dateParam ?? todayStr;
-
-  const targetDate = parseISODate(targetDateStr);
-  if (!targetDate) {
+  const today = churchDay(now, church.timezone);
+  const date = req.nextUrl.searchParams.get("date") || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json({ error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
   }
 
-  const {
-    startHour: windowStartHour,
-    endHour: windowEndHour,
-    intervalMinutes,
-    maxPerSlot: maxOrdersPerSlot,
-  } = pickupSettings(church.settings?.brandTokens);
-  const windowStartMinute = 0;
-  const windowEndMinute = 0;
-
-  // Earliest bookable time = now + buffer
-  const earliest = new Date(now.getTime() + BUFFER_MINUTES * 60 * 1000);
-
-  // Window start and end for the target date
-  const windowStart = new Date(
-    targetDate.getFullYear(),
-    targetDate.getMonth(),
-    targetDate.getDate(),
-    windowStartHour,
-    windowStartMinute,
-    0,
-    0,
-  );
-  const windowEnd = new Date(
-    targetDate.getFullYear(),
-    targetDate.getMonth(),
-    targetDate.getDate(),
-    windowEndHour,
-    windowEndMinute,
-    0,
-    0,
+  const settings = pickupSettings(church.settings?.brandTokens);
+  const earliest = now.getTime() + BUFFER_MINUTES * 60 * 1000;
+  const offered = slotTimes(date, church.timezone, settings).filter(
+    (slot) => slot.time.getTime() >= earliest,
   );
 
-  // First slot = later of window start or earliest bookable time, snapped to slot grid
-  let cursor = new Date(Math.max(windowStart.getTime(), earliest.getTime()));
-
-  // Snap cursor up to the next slot boundary
-  const totalMinutes = cursor.getHours() * 60 + cursor.getMinutes();
-  const remainder = totalMinutes % intervalMinutes;
-  if (remainder !== 0) {
-    cursor = new Date(cursor.getTime() + (intervalMinutes - remainder) * 60 * 1000);
-    cursor.setSeconds(0, 0);
-  } else {
-    cursor.setSeconds(0, 0);
-  }
-
-  // Count existing orders per slot if capacity enforcement is on
-  const slotCounts: Record<string, number> = {};
-  if (maxOrdersPerSlot > 0) {
-    const dayStart = new Date(
-      targetDate.getFullYear(),
-      targetDate.getMonth(),
-      targetDate.getDate(),
-      0,
-      0,
-      0,
-      0,
-    );
-    const dayEnd = new Date(
-      targetDate.getFullYear(),
-      targetDate.getMonth(),
-      targetDate.getDate(),
-      23,
-      59,
-      59,
-      999,
-    );
-    const ordersOnDay = await db.order.findMany({
+  // Orders already taken per slot, when the church limits them (0 = unlimited).
+  const taken = new Map<number, number>();
+  const last = offered.at(-1);
+  if (settings.maxPerSlot > 0 && last) {
+    const booked = await db.order.findMany({
       where: {
         churchId: church.id,
-        scheduledFor: { gte: dayStart, lte: dayEnd },
+        scheduledFor: { gte: offered[0]?.time, lte: last.time },
         status: { notIn: ["CANCELED", "REFUNDED"] },
       },
       select: { scheduledFor: true },
     });
-
-    for (const order of ordersOnDay) {
-      if (!order.scheduledFor) continue;
-      const key = toISOLocalString(order.scheduledFor);
-      slotCounts[key] = (slotCounts[key] ?? 0) + 1;
+    for (const { scheduledFor } of booked) {
+      if (!scheduledFor) continue;
+      taken.set(scheduledFor.getTime(), (taken.get(scheduledFor.getTime()) ?? 0) + 1);
     }
   }
 
-  const slots: TimeSlot[] = [];
+  const slots: TimeSlot[] = offered.map(({ value, time }) => ({
+    value,
+    label: formatLabel(value.slice(11, 16)),
+    available: settings.maxPerSlot === 0 || (taken.get(time.getTime()) ?? 0) < settings.maxPerSlot,
+  }));
 
-  while (cursor < windowEnd) {
-    const slotKey = toISOLocalString(cursor);
-    const count = slotCounts[slotKey] ?? 0;
-    const available = maxOrdersPerSlot === 0 || count < maxOrdersPerSlot;
-    slots.push({
-      value: slotKey,
-      label: formatLabel(cursor),
-      available,
-    });
-    cursor = new Date(cursor.getTime() + intervalMinutes * 60 * 1000);
-  }
-
-  return NextResponse.json({ slots, date: targetDateStr });
+  const timeZone = zoneOrUndefined(church.timezone) ?? null;
+  return NextResponse.json({ slots, date, today, timeZone });
 }

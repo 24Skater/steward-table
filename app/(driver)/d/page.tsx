@@ -2,6 +2,7 @@ import { DriverHome } from "@/components/drivers/driver-home";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { churchZone } from "@/lib/time/church-zone";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import { redirect } from "next/navigation";
 
@@ -157,5 +158,7 @@ export default async function DriverPage() {
     city: o.deliveryInfo?.city ?? null,
   }));
 
-  return <DriverHome assigned={assigned} available={available} />;
+  return (
+    <DriverHome assigned={assigned} available={available} timeZone={await churchZone(churchId)} />
+  );
 }

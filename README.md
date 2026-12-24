@@ -141,6 +141,16 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Before upgrading, check your church's time zone** in Settings. Pickup times,
+  tickets, emails, reports and exports now use it; earlier versions used the server's
+  clock, so a wrong zone did no harm. A church that never chose one may be set to
+  Eastern or Central Time.
+- **Orders already placed for a later time keep the moment they were saved with**,
+  which earlier versions worked out on the server's clock. With a server on UTC, a New
+  York church's "6:00 PM" now shows as 2:00 PM. Check upcoming orders before the day.
+- **Exports** show order times on your church's clock, not UTC.
+- **Only the listed pickup times are accepted.** Orders that staff and volunteers
+  enter can still go past a slot's limit.
 - **Set `NEXTAUTH_URL` to the app's public address.** Without it (or `AUTH_URL`),
   a production server no longer emails sign-in links: a forged request could
   point them at another site. Other ways of signing in are unaffected. This does
@@ -261,7 +271,7 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   per-order limit; missing a required choice, or with too many; mixing two sales;
   before the sale opens or after its closing time, even if the sale is still marked
   open; or at a pickup time that is past, outside your pickup hours (10:00 to 20:00
-  unless you changed them, on the server's clock) or full. Look over your sales'
+  unless you changed them, on your church's clock) or full. Look over your sales'
   opening and closing times before upgrading.
 - **If you have delivery zones,** a delivery needs a street address and a postcode in
   one of them, meets that zone's minimum, and pays that zone's fee. Without zones,
