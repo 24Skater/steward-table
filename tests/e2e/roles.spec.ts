@@ -48,3 +48,58 @@ for (const [role, home] of Object.entries(HOMES)) {
     }
   });
 }
+
+// What each role is offered, in the sidebar and in the search box.
+const OFFERED: Record<string, string[]> = {
+  COOK: ["Kitchen"],
+  DRIVER: ["My deliveries", "Drivers"],
+  VIEWER: [],
+};
+const GUARDED = [
+  "Orders",
+  "Kitchen",
+  "Menu Items",
+  "Modifiers",
+  "Customers",
+  "Drivers",
+  "Team",
+  "Settings",
+  "My deliveries",
+];
+
+for (const [role, offered] of Object.entries(OFFERED)) {
+  test(`a ${role.toLowerCase()} is offered only the pages they can use`, async ({ page }) => {
+    test.slow();
+    await signIn(page, role as Role);
+    await expect(page).not.toHaveURL(/sign-in/);
+    await page.goto("/profile");
+    const nav = page.getByRole("complementary");
+    for (const name of GUARDED) {
+      await expect(nav.getByRole("link", { name, exact: true })).toHaveCount(
+        offered.includes(name) ? 1 : 0,
+      );
+    }
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("option", { name: "My Profile" })).toBeVisible();
+    const hidden = ["Orders", "Customers", "Deliveries", "Team", "Church Settings", "Audit Log"];
+    for (const name of hidden) {
+      await expect(page.getByRole("option", { name, exact: true })).toHaveCount(0);
+    }
+  });
+}
+
+test("an owner is offered everything", async ({ page }) => {
+  test.slow();
+  await page.goto("/auth/sign-in");
+  await page.getByLabel("Email").first().fill("owner@gracefellowship.demo");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: /^sign in$/i }).click();
+  await expect(page).not.toHaveURL(/sign-in/);
+  await page.goto("/profile");
+  const nav = page.getByRole("complementary");
+  for (const name of GUARDED.filter((n) => n !== "My deliveries")) {
+    await expect(nav.getByRole("link", { name, exact: true })).toHaveCount(1);
+  }
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("option", { name: "Church Settings" })).toBeVisible();
+});

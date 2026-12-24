@@ -3,6 +3,8 @@
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { signOutAction } from "@/lib/auth/actions";
+import type { Role } from "@/lib/auth/types";
+import { ADMIN_UP, type NavLink, STAFF_UP, linksFor } from "@/lib/rbac/nav";
 import { cn } from "@/lib/utils";
 import {
   BarChart3,
@@ -10,6 +12,7 @@ import {
   ChefHat,
   ClipboardList,
   LogOut,
+  type LucideIcon,
   Menu,
   Package,
   Search,
@@ -21,29 +24,37 @@ import {
   Users2,
   UtensilsCrossed,
 } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-const NAV_ITEMS = [
-  { href: "/orders", label: "Orders", icon: ClipboardList },
-  { href: "/kitchen", label: "Kitchen", icon: ChefHat },
-  { href: "/catalog", label: "Catalog", icon: BookOpen },
-  { href: "/menu", label: "Menu Items", icon: UtensilsCrossed },
-  { href: "/modifier-groups", label: "Modifiers", icon: SlidersHorizontal },
-  { href: "/customers", label: "Customers", icon: Users },
-  { href: "/inventory", label: "Inventory", icon: Package },
-  { href: "/drivers", label: "Drivers", icon: Truck },
-  { href: "/reports", label: "Reports", icon: BarChart3 },
-  { href: "/team", label: "Team", icon: Users2 },
-] as const;
+interface SidebarLink extends NavLink {
+  href: Route;
+  icon: LucideIcon;
+}
 
-const BOTTOM_ITEMS = [
+const NAV_ITEMS: SidebarLink[] = [
+  { href: "/orders", label: "Orders", icon: ClipboardList, only: STAFF_UP },
+  { href: "/kitchen", label: "Kitchen", icon: ChefHat, only: [...STAFF_UP, "COOK"] },
+  { href: "/d", label: "My deliveries", icon: Truck, only: ["DRIVER"] },
+  { href: "/catalog", label: "Catalog", icon: BookOpen },
+  { href: "/menu", label: "Menu Items", icon: UtensilsCrossed, only: ADMIN_UP },
+  { href: "/modifier-groups", label: "Modifiers", icon: SlidersHorizontal, only: ADMIN_UP },
+  { href: "/customers", label: "Customers", icon: Users, only: STAFF_UP },
+  { href: "/inventory", label: "Inventory", icon: Package },
+  { href: "/drivers", label: "Drivers", icon: Truck, only: [...STAFF_UP, "DRIVER"] },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
+  { href: "/team", label: "Team", icon: Users2, only: ADMIN_UP },
+];
+
+const BOTTOM_ITEMS: SidebarLink[] = [
   { href: "/profile", label: "My Profile", icon: UserCircle },
-  { href: "/settings", label: "Settings", icon: Settings },
-] as const;
+  { href: "/settings", label: "Settings", icon: Settings, only: ADMIN_UP },
+];
 
 interface SidebarProps {
+  roles: Role[];
   churchName?: string;
   /** A console is configured, so a POST to a page can be refused. */
   hosted?: boolean;
@@ -88,7 +99,12 @@ export function Sidebar(props: SidebarProps) {
   );
 }
 
-function SidebarContent({ churchName, hosted, onLeave }: SidebarProps & { onLeave?: () => void }) {
+function SidebarContent({
+  roles,
+  churchName,
+  hosted,
+  onLeave,
+}: SidebarProps & { onLeave?: () => void }) {
   const pathname = usePathname();
 
   return (
@@ -121,7 +137,7 @@ function SidebarContent({ churchName, hosted, onLeave }: SidebarProps & { onLeav
       {/* Main nav */}
       <nav className="flex-1 overflow-y-auto py-3 px-2" aria-label="Dashboard navigation">
         <ul className="space-y-0.5">
-          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+          {linksFor(NAV_ITEMS, roles).map(({ href, label, icon: Icon }) => {
             const isActive = pathname === href || pathname.startsWith(`${href}/`);
             return (
               <li key={href}>
@@ -153,7 +169,7 @@ function SidebarContent({ churchName, hosted, onLeave }: SidebarProps & { onLeav
           <NotificationBell />
         </div>
 
-        {BOTTOM_ITEMS.map(({ href, label, icon: Icon }) => {
+        {linksFor(BOTTOM_ITEMS, roles).map(({ href, label, icon: Icon }) => {
           const isActive = pathname === href;
           return (
             <Link

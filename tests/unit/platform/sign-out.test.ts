@@ -21,7 +21,8 @@ vi.mock("@/components/layout/command-palette", () => ({ CommandPalette: () => nu
 
 // A read-only church's POSTs to a page are refused, and a server action is one.
 describe("signing out", () => {
-  const render = (hosted: boolean) => renderToStaticMarkup(createElement(Sidebar, { hosted }));
+  const render = (hosted: boolean) =>
+    renderToStaticMarkup(createElement(Sidebar, { roles: [], hosted }));
 
   it("goes to the sign-in routes, which the gate leaves alone, when a console is configured", () => {
     const html = render(true);
