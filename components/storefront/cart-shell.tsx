@@ -169,12 +169,9 @@ export function CartShell({ churchSlug }: CartShellProps) {
           ) : (
             <>
               {items.some((item) => item.catalogId !== items[0]?.catalogId) && (
-                <p
-                  role="status"
-                  className="mx-5 mb-1 rounded-lg bg-amber-50 px-4 py-2.5 text-sm text-amber-800"
-                >
+                <output className="mx-5 mb-1 block rounded-lg bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
                   {s.mixedSales}
-                </p>
+                </output>
               )}
 
               <ul className="divide-y divide-slate-100 px-5">
