@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { churchDay } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { NextRequest } from "next/server";
 
 function escapeCsv(value: string | number | null | undefined): string {
@@ -114,7 +116,7 @@ export async function GET(req: NextRequest) {
   });
 
   const csv = [header, ...rows].join("\n");
-  const filename = `customers-${new Date().toISOString().slice(0, 10)}.csv`;
+  const filename = `customers-${churchDay(new Date(), await churchZone(churchId))}.csv`;
 
   return new Response(csv, {
     status: 200,

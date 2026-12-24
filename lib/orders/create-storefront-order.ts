@@ -1,9 +1,12 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { effectQueue } from "@/lib/orders/effect-queue";
+import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { priceLines } from "@/lib/orders/price-lines";
 import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { BAD_TIME, instantOf, isTimeValue } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { Channel, PaymentMethod, Prisma } from "@prisma/client";
 
 export interface CartModifierPayload {
@@ -75,6 +78,9 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   if (!firstCatalogId) {
     return { ok: false, status: 400, error: "Invalid items" };
   }
+  if (params.scheduledFor && !isTimeValue(params.scheduledFor)) {
+    return { ok: false, status: 422, error: BAD_TIME };
+  }
 
   const catalog = await db.catalog.findFirst({
     where: { id: firstCatalogId, churchId: params.churchId },
@@ -130,10 +136,11 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         : "PAY_ON_PICKUP";
 
   // 7. Create order with items and payment
-  let order: { id: string; number: number };
-
-  try {
-    order = await db.order.create({
+  const scheduledFor = params.scheduledFor
+    ? instantOf(params.scheduledFor, await churchZone(params.churchId))
+    : null;
+  const save = (client: Pick<typeof db, "order">) =>
+    client.order.create({
       data: {
         churchId: params.churchId,
         catalogId: catalog.id,
@@ -148,7 +155,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         tip: tipAmount,
         total: orderTotal,
         notes: params.notes ?? null,
-        scheduledFor: params.scheduledFor ? new Date(params.scheduledFor) : null,
+        scheduledFor,
         takenById: params.takenById ?? null,
         takenByName: params.takenByName ?? null,
         clientRequestId: params.clientRequestId ?? null,
@@ -173,6 +180,14 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
       },
       select: { id: true, number: true },
     });
+  let order: { id: string; number: number } | null;
+
+  try {
+    // Staff and volunteers may fill a slot past its limit, as before.
+    order =
+      params.channel === "ONLINE"
+        ? await createInSlot(params.churchId, params.fulfillment, scheduledFor, save)
+        : await save(db);
   } catch (err) {
     // 8. Unique-violation race on clientRequestId — re-fetch the winner.
     // Only handle P2002 (unique constraint violation); any other error must propagate.
@@ -192,6 +207,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
     }
     throw err;
   }
+  if (!order) return SLOT_FILLED;
 
   // 9. Create DeliveryInfo for delivery orders
   if (params.fulfillment === "DELIVERY" && params.deliveryAddress) {

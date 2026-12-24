@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { takingOrders } from "@/lib/orders/sale-window";
+import { formatIn } from "@/lib/time/church-time";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -7,9 +8,9 @@ interface MenuListPageProps {
   params: Promise<{ churchSlug: string }>;
 }
 
-function formatCatalogDate(d: Date | null) {
+function formatCatalogDate(d: Date | null, zone: string) {
   if (!d) return null;
-  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  return formatIn(zone, d, { month: "long", day: "numeric", year: "numeric" });
 }
 
 export default async function MenuListPage({ params }: MenuListPageProps) {
@@ -20,6 +21,7 @@ export default async function MenuListPage({ params }: MenuListPageProps) {
     select: {
       id: true,
       name: true,
+      timezone: true,
       settings: { select: { replyToEmail: true } },
     },
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -66,7 +68,9 @@ export default async function MenuListPage({ params }: MenuListPageProps) {
               <div key={i} className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
                 <p className="font-medium text-slate-800">{c.name}</p>
                 {c.opensAt && (
-                  <p className="text-sm text-slate-500">{formatCatalogDate(c.opensAt)}</p>
+                  <p className="text-sm text-slate-500">
+                    {formatCatalogDate(c.opensAt, church.timezone)}
+                  </p>
                 )}
               </div>
             ))}

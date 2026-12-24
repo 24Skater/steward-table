@@ -32,9 +32,11 @@ const CANCELED_DISPLAY_MS = 30_000;
 interface KitchenDisplayProps {
   slug: string;
   kitchenName: string;
+  /** The church's zone: its times are shown, whatever this device is set to. */
+  timeZone: string | null;
 }
 
-export function KitchenDisplay({ slug, kitchenName }: KitchenDisplayProps) {
+export function KitchenDisplay({ slug, kitchenName, timeZone }: KitchenDisplayProps) {
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [canceledOrders, setCanceledOrders] = useState<Map<string, KitchenOrder>>(new Map());
   const [connected, setConnected] = useState(false);
@@ -207,6 +209,7 @@ export function KitchenDisplay({ slug, kitchenName }: KitchenDisplayProps) {
         onMarkAllReady={handleMarkAllReady}
         markingAllReady={markingAllReady}
         kitchenName={kitchenName}
+        timeZone={timeZone}
       />
 
       {totalVisible === 0 ? (
@@ -227,6 +230,7 @@ export function KitchenDisplay({ slug, kitchenName }: KitchenDisplayProps) {
                 key={order.id}
                 order={order}
                 currentTime={currentTime}
+                timeZone={timeZone}
                 onMarkReady={handleMarkReady}
               />
             ))}

@@ -3,6 +3,7 @@ import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { createDefaultKitchen } from "@/lib/kitchens/defaults";
 import { RESERVED_ADDRESSES, RESERVED_ADDRESS_MESSAGE } from "@/lib/platform/request-gate";
+import { zoneOrUndefined } from "@/lib/time/church-time";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -15,7 +16,7 @@ const onboardingSchema = z.object({
       /^[a-z0-9][a-z0-9-]*[a-z0-9]$/,
       "Slug must start and end with a letter or number, and contain only lowercase letters, numbers, and hyphens",
     ),
-  timezone: z.string().min(1),
+  timezone: z.string().refine(zoneOrUndefined, "Choose a time zone from the list"),
   displayName: z.string().min(1, "Display name is required"),
   phone: z.string().optional(),
 });

@@ -96,6 +96,8 @@ export interface AuditLogEntry {
 }
 
 interface OrderDetailProps {
+  /** The church's zone: its times are shown, whatever this device is set to. */
+  timeZone: string | null;
   order: OrderDetailData;
   auditLogs: AuditLogEntry[];
   drivers?: DriverOption[];
@@ -153,7 +155,7 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
+export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetailProps) {
   const router = useRouter();
   const [inFlight, setInFlight] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
@@ -247,7 +249,7 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
             <Badge variant="outline" className="text-xs text-slate-500 border-slate-200">
               {FULFILLMENT_LABELS[order.fulfillment]}
             </Badge>
-            <span className="text-sm text-slate-400">{formatOrderTime(displayTime)}</span>
+            <span className="text-sm text-slate-400">{formatOrderTime(displayTime, timeZone)}</span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -448,7 +450,9 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
                 {order.scheduledFor && (
                   <div>
                     <p className="text-xs text-slate-500 mb-0.5">Scheduled for</p>
-                    <p className="text-sm text-slate-800">{formatOrderTime(order.scheduledFor)}</p>
+                    <p className="text-sm text-slate-800">
+                      {formatOrderTime(order.scheduledFor, timeZone)}
+                    </p>
                   </div>
                 )}
 
@@ -498,7 +502,7 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
         <div className="mt-6">
           <Card>
             <SectionHeading>Timeline</SectionHeading>
-            <OrderTimeline order={order} auditLogs={auditLogs} />
+            <OrderTimeline order={order} auditLogs={auditLogs} timeZone={timeZone} />
           </Card>
         </div>
       </div>
@@ -564,11 +568,12 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
 // ── Timeline ──────────────────────────────────────────────────────────────────
 
 interface OrderTimelineProps {
+  timeZone: string | null;
   order: OrderDetailData;
   auditLogs: AuditLogEntry[];
 }
 
-function OrderTimeline({ order, auditLogs }: OrderTimelineProps) {
+function OrderTimeline({ order, auditLogs, timeZone }: OrderTimelineProps) {
   const hasEvents = order.events.length > 0;
 
   if (!hasEvents && auditLogs.length === 0) {
@@ -578,7 +583,7 @@ function OrderTimeline({ order, auditLogs }: OrderTimelineProps) {
         <div>
           <p className="text-sm text-slate-700">Order created</p>
           <p className="text-xs text-slate-400 tabular-nums mt-0.5">
-            {formatOrderTime(order.createdAt)}
+            {formatOrderTime(order.createdAt, timeZone)}
           </p>
         </div>
       </div>
@@ -609,6 +614,7 @@ function OrderTimeline({ order, auditLogs }: OrderTimelineProps) {
           const actor = event.actor?.name ?? (event.actorId ? "Staff" : "System");
           return (
             <TimelineItem
+              timeZone={timeZone}
               key={`event-${event.id}`}
               isLast={isLast}
               timestamp={event.createdAt}
@@ -622,6 +628,7 @@ function OrderTimeline({ order, auditLogs }: OrderTimelineProps) {
         const actor = log.actor?.name ?? (log.actorId ? "Staff" : "System");
         return (
           <TimelineItem
+            timeZone={timeZone}
             key={`audit-${log.id}`}
             isLast={isLast}
             timestamp={log.createdAt}
@@ -639,13 +646,14 @@ function TimelineDot() {
 }
 
 interface TimelineItemProps {
+  timeZone: string | null;
   isLast: boolean;
   timestamp: Date;
   actor: string;
   description: string;
 }
 
-function TimelineItem({ isLast, timestamp, actor, description }: TimelineItemProps) {
+function TimelineItem({ isLast, timestamp, actor, description, timeZone }: TimelineItemProps) {
   return (
     <li className="flex gap-3">
       {/* Connector */}
@@ -658,7 +666,7 @@ function TimelineItem({ isLast, timestamp, actor, description }: TimelineItemPro
       <div className={`pb-4 ${isLast ? "" : ""}`}>
         <p className="text-sm text-slate-700">{description}</p>
         <p className="text-xs text-slate-400 mt-0.5">
-          <span className="tabular-nums">{formatOrderTime(new Date(timestamp))}</span>
+          <span className="tabular-nums">{formatOrderTime(new Date(timestamp), timeZone)}</span>
           <span className="mx-1">&middot;</span>
           <span>{actor}</span>
         </p>

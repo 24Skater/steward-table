@@ -1,5 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { PrintButton } from "./print-button";
@@ -32,9 +34,8 @@ function statusLabel(status: OrderStatus): string {
   }
 }
 
-function formatTime(dateStr: string | Date): string {
-  const d = typeof dateStr === "string" ? new Date(dateStr) : dateStr;
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function formatTime(d: Date, zone: string | null): string {
+  return formatIn(zone, d, { hour: "2-digit", minute: "2-digit" });
 }
 
 async function fetchActiveOrders(churchId: string) {
@@ -86,7 +87,8 @@ export default async function KitchenPrintPage() {
 
   const orders: RawOrder[] = await fetchActiveOrders(membership.churchId);
 
-  const printedAt = new Date().toLocaleString([], {
+  const zone = await churchZone(membership.churchId);
+  const printedAt = formatIn(zone, new Date(), {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -139,8 +141,8 @@ export default async function KitchenPrintPage() {
                 (item.modifierSnapshot as ModifierSnapshot | null) ?? [];
 
               const displayTime = order.scheduledFor
-                ? formatTime(order.scheduledFor)
-                : formatTime(order.createdAt);
+                ? formatTime(order.scheduledFor, zone)
+                : formatTime(order.createdAt, zone);
 
               return (
                 <div

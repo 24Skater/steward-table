@@ -2,6 +2,8 @@ import { TopBar } from "@/components/layout/top-bar";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import { redirect } from "next/navigation";
 
@@ -64,12 +66,9 @@ function formatItemSummary(items: DeliveryOrderRow["items"]): string {
   return items.map((i) => `${i.quantity}x ${i.itemName}`).join(", ");
 }
 
-function formatScheduled(d: Date | null): string {
+function formatScheduled(d: Date | null, zone: string | null): string {
   if (!d) return "ASAP";
-  return new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(d);
+  return formatIn(zone, d, { hour: "numeric", minute: "2-digit" });
 }
 
 export default async function DeliveriesPage() {
@@ -82,6 +81,7 @@ export default async function DeliveriesPage() {
   if (!membership) redirect("/auth/sign-in");
 
   const churchId = membership.churchId;
+  const zone = await churchZone(churchId);
 
   const [rawDeliveries, rawAvailable] = (await Promise.all([
     // Assigned to this driver, active statuses
@@ -339,7 +339,7 @@ export default async function DeliveriesPage() {
                         #{order.number} · {location}
                       </span>
                       <span className="text-xs text-slate-400">
-                        {formatScheduled(order.scheduledFor)}
+                        {formatScheduled(order.scheduledFor, zone)}
                       </span>
                     </div>
 

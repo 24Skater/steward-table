@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { createDefaultKitchen } from "@/lib/kitchens/defaults";
 import { RESERVED_ADDRESSES, RESERVED_ADDRESS_MESSAGE } from "@/lib/platform/request-gate";
+import { zoneOrUndefined } from "@/lib/time/church-time";
 import { type NextRequest, NextResponse } from "next/server";
 
 const SLUG_REGEX = /^[a-z0-9-]{3,50}$/;
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   const resolvedTimezone =
-    typeof timezone === "string" && timezone.trim().length > 0
+    typeof timezone === "string" && zoneOrUndefined(timezone.trim())
       ? timezone.trim()
       : "America/Chicago";
 

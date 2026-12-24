@@ -1,6 +1,8 @@
 /** The church's pickup hours and slot limit, shared by the slot list and the order check. */
 
 import { db } from "@/lib/db";
+import { BAD_TIME, churchDay, instantOf, isTimeValue, wallTime } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 
 export function pickupSettings(brandTokens: unknown) {
   const tokens =
@@ -18,33 +20,91 @@ export function pickupSettings(brandTokens: unknown) {
   };
 }
 
+const two = (n: number) => String(n).padStart(2, "0");
+
 /**
- * Why a chosen time cannot be taken, or null. Hours are read on the server's clock,
- * the same one the slot list is made on.
+ * The pickup times of one day on the church's clock: the only ones a guest may choose.
+ * A time the clocks skip is left out, and one that happens twice is listed once.
  */
+export function slotTimes(
+  day: string,
+  zone: string | null,
+  { startHour, endHour, intervalMinutes }: ReturnType<typeof pickupSettings>,
+): { value: string; time: Date }[] {
+  const step = Math.max(1, Math.floor(intervalMinutes));
+  const slots = [];
+  const end = Math.min(endHour * 60, 24 * 60);
+  for (let m = Math.ceil((Math.max(startHour, 0) * 60) / step) * step; m < end; m += step) {
+    const value = `${day}T${two(Math.floor(m / 60))}:${two(m % 60)}:00`;
+    const time = instantOf(value, zone);
+    if (wallTime(time, zone) === value.slice(0, 16)) slots.push({ value, time });
+  }
+  return slots;
+}
+
+async function settingsOf(churchId: string) {
+  const settings = await db.churchSettings.findFirst({
+    where: { churchId },
+    select: { brandTokens: true },
+  });
+  return pickupSettings(settings?.brandTokens);
+}
+
+const takenAt = (client: Pick<typeof db, "order">, churchId: string, time: Date) =>
+  client.order.count({
+    where: { churchId, scheduledFor: time, status: { notIn: ["CANCELED", "REFUNDED"] } },
+  });
+
+const FULL = "That pickup time is full. Choose another time.";
+
+/** Why a chosen time cannot be taken, or null. */
 export async function pickupTimeRefusal(
   churchId: string,
   fulfillment: string,
   scheduledFor: string | null | undefined,
 ): Promise<string | null> {
   if (!scheduledFor) return null;
-  const time = new Date(scheduledFor);
+  if (!isTimeValue(scheduledFor)) return BAD_TIME;
+  const zone = await churchZone(churchId);
+  const time = instantOf(scheduledFor, zone);
   if (time.getTime() < Date.now()) return "That time has passed. Choose another time.";
   if (fulfillment !== "PICKUP") return null;
 
-  const settings = await db.churchSettings.findFirst({
-    where: { churchId },
-    select: { brandTokens: true },
-  });
-  const { startHour, endHour, maxPerSlot } = pickupSettings(settings?.brandTokens);
-  const hour = time.getHours() + time.getMinutes() / 60;
-  if (hour < startHour || hour >= endHour) {
+  const settings = await settingsOf(churchId);
+  const wall = wallTime(time, zone);
+  const hour = Number(wall.slice(11, 13)) + Number(wall.slice(14, 16)) / 60;
+  if (hour < settings.startHour || hour >= settings.endHour) {
     return "That time is outside pickup hours. Choose another time.";
   }
-  if (maxPerSlot === 0) return null;
-  // shortcut: two guests can still take the last place together; lock the slot if that happens.
-  const taken = await db.order.count({
-    where: { churchId, scheduledFor: time, status: { notIn: ["CANCELED", "REFUNDED"] } },
-  });
-  return taken < maxPerSlot ? null : "That pickup time is full. Choose another time.";
+  const offered = slotTimes(churchDay(time, zone), zone, settings);
+  if (!offered.some((slot) => slot.time.getTime() === time.getTime())) {
+    return "That is not one of the pickup times. Choose a time from the list.";
+  }
+  if (settings.maxPerSlot === 0) return null;
+  return (await takenAt(db, churchId, time)) < settings.maxPerSlot ? null : FULL;
 }
+
+/**
+ * Saves an order into a pickup slot with the slot locked, so that guests ordering at
+ * the same moment cannot both take its last place. Null when it filled first.
+ */
+export async function createInSlot<T>(
+  churchId: string,
+  fulfillment: string,
+  time: Date | null,
+  create: (client: Pick<typeof db, "order">) => Promise<T>,
+): Promise<T | null> {
+  if (!time || fulfillment !== "PICKUP") return create(db);
+  const { maxPerSlot } = await settingsOf(churchId);
+  if (maxPerSlot === 0) return create(db);
+  return db.$transaction(
+    async (tx) => {
+      const key = `${churchId} ${time.toISOString()}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+      return (await takenAt(tx, churchId, time)) < maxPerSlot ? create(tx) : null;
+    },
+    { maxWait: 10_000, timeout: 10_000 },
+  );
+}
+
+export const SLOT_FILLED = { ok: false as const, status: 422, error: FULL, reloadTimes: true };

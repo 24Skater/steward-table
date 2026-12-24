@@ -1,5 +1,6 @@
 "use client";
 
+import { formatIn } from "@/lib/time/church-time";
 import { Printer, Wifi, WifiOff } from "lucide-react";
 
 interface KitchenTopBarProps {
@@ -10,6 +11,7 @@ interface KitchenTopBarProps {
   onMarkAllReady: () => void;
   markingAllReady: boolean;
   kitchenName: string;
+  timeZone: string | null;
 }
 
 export function KitchenTopBar({
@@ -20,8 +22,9 @@ export function KitchenTopBar({
   onMarkAllReady,
   markingAllReady,
   kitchenName,
+  timeZone,
 }: KitchenTopBarProps) {
-  const timeStr = currentTime.toLocaleTimeString([], {
+  const timeStr = formatIn(timeZone, currentTime, {
     hour: "2-digit",
     minute: "2-digit",
   });

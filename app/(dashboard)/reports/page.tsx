@@ -5,6 +5,8 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getChannelBreakdown, getMinistryRollup } from "@/lib/fundraisers/reporting";
 import { getKitchenRevenue } from "@/lib/kitchens/reporting";
+import { startOfDay, startOfWeek } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus } from "@prisma/client";
 import { redirect } from "next/navigation";
 
@@ -23,11 +25,10 @@ export default async function ReportsPageRoute() {
 
   const { churchId } = activeMembership;
 
-  // Date boundaries
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(startOfToday);
-  startOfWeek.setDate(startOfToday.getDate() - startOfToday.getDay());
+  // Date boundaries, at the church's midnight
+  const zone = await churchZone(churchId);
+  const startOfToday = startOfDay(new Date(), zone);
+  const weekStart = startOfWeek(new Date(), zone);
 
   const [totalOrders, completedOrders, revenueResult, statusBreakdown, topItemsRaw] =
     await Promise.all([
@@ -64,7 +65,7 @@ export default async function ReportsPageRoute() {
         where: {
           order: {
             churchId,
-            createdAt: { gte: startOfWeek },
+            createdAt: { gte: weekStart },
           },
         },
         _sum: { quantity: true },

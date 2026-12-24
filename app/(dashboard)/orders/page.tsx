@@ -3,36 +3,18 @@ import { OrdersPage } from "@/components/orders";
 import type { DriverOption, OrderRowData } from "@/components/orders";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { startOfDay } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import { redirect } from "next/navigation";
 
 export type DateRange = "today" | "week" | "month" | "all" | "scheduled";
 
 const VALID_RANGES = new Set<string>(["today", "week", "month", "all", "scheduled"]);
 
-function getRangeStart(range: DateRange): Date | undefined {
-  const now = new Date();
-  switch (range) {
-    case "today": {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      return start;
-    }
-    case "week": {
-      const start = new Date(now);
-      start.setDate(now.getDate() - 7);
-      start.setHours(0, 0, 0, 0);
-      return start;
-    }
-    case "month": {
-      const start = new Date(now);
-      start.setDate(now.getDate() - 30);
-      start.setHours(0, 0, 0, 0);
-      return start;
-    }
-    case "all":
-    case "scheduled":
-      return undefined;
-  }
+/** Days start at the church's midnight. */
+function getRangeStart(range: DateRange, zone: string | null): Date | undefined {
+  const daysBack = { today: 0, week: 7, month: 30, all: null, scheduled: null }[range];
+  return daysBack === null ? undefined : startOfDay(new Date(), zone, -daysBack);
 }
 
 interface OrdersPageRouteProps {
@@ -57,7 +39,8 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
   const rangeParam =
     typeof rawRange === "string" && VALID_RANGES.has(rawRange) ? (rawRange as DateRange) : "today";
 
-  const rangeStart = getRangeStart(rangeParam);
+  const timeZone = await churchZone(churchId);
+  const rangeStart = getRangeStart(rangeParam, timeZone);
 
   const now = new Date();
 
@@ -137,7 +120,13 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
   return (
     <div className="flex flex-col h-full">
       <TopBar title="Orders" />
-      <OrdersPage orders={orders} churchId={churchId} range={rangeParam} drivers={drivers} />
+      <OrdersPage
+        orders={orders}
+        churchId={churchId}
+        range={rangeParam}
+        drivers={drivers}
+        timeZone={timeZone}
+      />
     </div>
   );
 }

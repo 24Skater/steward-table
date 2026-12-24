@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCart } from "@/hooks/use-cart";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import type { PriceChange } from "@/lib/orders/shopper-order";
+import { addDays, formatIn, wallTime } from "@/lib/time/church-time";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -37,44 +38,19 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function pad(n: number): string {
-  return n.toString().padStart(2, "0");
+/** Seven days from the church's today, which may not be this device's. */
+function getNextSevenDays(today: string): Array<{ value: string; label: string }> {
+  return Array.from({ length: 7 }, (_, i) => {
+    const value = addDays(today, i);
+    const at = (options: Intl.DateTimeFormatOptions) =>
+      formatIn("UTC", new Date(`${value}T00:00Z`), options);
+    const name = i === 0 ? "Today" : at({ weekday: "short" });
+    return { value, label: `${name} ${at({ month: "short", day: "numeric" })}` };
+  });
 }
 
-function getTodayStr(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-function getNextSevenDays(): Array<{ value: string; label: string }> {
-  const days = [];
-  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const monthNames = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-  for (let i = 0; i < 7; i++) {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    const value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const label =
-      i === 0
-        ? `Today ${monthNames[d.getMonth()]} ${d.getDate()}`
-        : `${dayNames[d.getDay()]} ${monthNames[d.getMonth()]} ${d.getDate()}`;
-    days.push({ value, label });
-  }
-  return days;
-}
+/** True where this device's clock reads differently from the church's. */
+const isAway = (zone: string) => wallTime(new Date(), zone) !== wallTime(new Date(), null);
 
 export default function CheckoutPage() {
   const params = useParams<{ churchSlug: string }>();
@@ -109,7 +85,10 @@ export default function CheckoutPage() {
   const [zoneChecked, setZoneChecked] = useState(false);
 
   // Time slot state
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayStr());
+  // "" until the guest picks a day: the server then answers for the church's today.
+  const [selectedDate, setSelectedDate] = useState("");
+  const [today, setToday] = useState("");
+  const [churchTimeNote, setChurchTimeNote] = useState(false);
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -125,7 +104,7 @@ export default function CheckoutPage() {
   }, [error]);
 
   const churchSlug = params.churchSlug;
-  const nextSevenDays = getNextSevenDays();
+  const nextSevenDays = today ? getNextSevenDays(today) : [];
 
   const cartItemCount = items.reduce((s, i) => s + i.quantity, 0);
   const deliveryUnlocked = isDeliveryEligible(cartItemCount, minItemsForDelivery);
@@ -208,8 +187,10 @@ export default function CheckoutPage() {
       setSelectedSlot(null);
       fetch(`/api/storefront/${churchSlug}/time-slots?date=${date}`)
         .then((res) => (res.ok ? res.json() : { slots: [] }))
-        .then((data: { slots: TimeSlot[] }) => {
+        .then((data: { slots: TimeSlot[]; today?: string; timeZone?: string | null }) => {
           setTimeSlots(data.slots);
+          if (data.today) setToday(data.today);
+          setChurchTimeNote(!!data.timeZone && isAway(data.timeZone));
         })
         .catch(() => {
           setTimeSlots([]);
@@ -526,7 +507,7 @@ export default function CheckoutPage() {
                   type="button"
                   onClick={() => setSelectedDate(day.value)}
                   className={`flex-none rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
-                    selectedDate === day.value
+                    (selectedDate || today) === day.value
                       ? "border-slate-800 bg-slate-800 text-white"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                   }`}
@@ -535,6 +516,12 @@ export default function CheckoutPage() {
                 </button>
               ))}
             </div>
+
+            {churchTimeNote && (
+              <p className="text-sm text-slate-600">
+                Times are in the church&apos;s time zone, not yours.
+              </p>
+            )}
 
             {/* Time slot grid */}
             {slotsLoading ? (
