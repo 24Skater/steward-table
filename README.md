@@ -141,24 +141,35 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Before upgrading, mark every collected order as picked up.** Open Orders, choose
+  All, and look for orders still waiting for pickup. The no-show sweep did not work in
+  earlier versions. Its first run cancels, **and refunds**, every order from the last 7
+  days that is still waiting past the church's timeout (2 hours by default).
 - **No-show sweep.** A scheduler calling `/api/cron/no-show-sweep` now needs
   `CRON_SECRET` set on the app, and must send `Authorization: Bearer <secret>`.
-  The sweep cancels, and refunds, orders still waiting for pickup after the
-  church's timeout (2 hours by default). Orders that have waited more than 7 days
-  are left alone, because the food may well have been collected: the response and
-  the log say how many were `skipped`. Close those by hand.
+  Orders that have waited more than 7 days are left alone, because the food may well
+  have been collected: the response and the log say how many were `skipped`. Close
+  those by hand.
 - **Paid card orders that were never confirmed.** Earlier versions could take a
-  payment and leave the order unconfirmed. Find them with:
+  payment and leave the order unconfirmed. Those customers paid and got nothing. Find
+  the orders in the database:
 
   ```sql
-  SELECT o."churchId", o.number, o."createdAt", p.amount
-  FROM orders o JOIN payments p ON p."orderId" = o.id
+  SELECT c.name, o.number, o."createdAt", p.amount
+  FROM orders o
+  JOIN payments p ON p."orderId" = o.id
+  JOIN churches c ON c.id = o."churchId"
   WHERE o.status = 'DRAFT' AND p.status = 'CAPTURED';
   ```
 
-  Those customers paid and got nothing. After upgrading, resend the order's
-  `checkout.session.completed` event from the Stripe dashboard to confirm it. If
-  Stripe no longer offers that, contact the customer and fill or refund the order.
+  With the bundled stack, open the database with
+  `docker compose -f docker/docker-compose.yml exec postgres psql -U postgres -d steward_table`.
+
+  For each one, first check in Stripe that the payment was not already refunded, and ask
+  the customer whether they still want the order. If they do, resend its
+  `checkout.session.completed` event from the Stripe dashboard, which offers this for 15
+  days: the order then goes **straight to the kitchen**. Otherwise refund it in the
+  Stripe dashboard, because the app cannot refund these orders.
 - **Unfinished guest orders.** Guest orders that showed an error were still saved,
   as `DRAFT` orders with no captured payment. They never reached the kitchen.
 - **Old invitations.** Invitation emails sent before this version link to a page
