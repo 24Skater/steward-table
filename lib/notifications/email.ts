@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { escapeHtml } from "@/lib/html";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
 import { Resend } from "resend";
 
@@ -177,7 +178,7 @@ function buildItemsTable(items: OrderItemDetail[]): string {
     .map(
       (item) => `
         <tr>
-          <td style="padding: 8px 0; color: #334155; font-size: 14px;">${item.quantity}x ${item.itemName}</td>
+          <td style="padding: 8px 0; color: #334155; font-size: 14px;">${item.quantity}x ${escapeHtml(item.itemName)}</td>
           <td style="padding: 8px 0; color: #334155; font-size: 14px; text-align: right;">${formatCents(item.subtotal)}</td>
         </tr>`,
     )
@@ -213,8 +214,8 @@ function buildConfirmedBody(payload: OrderNotificationPayload): string {
   const total = formatCents(payload.total);
 
   return `
-    <p style="color: #64748b; font-size: 15px; margin: 0 0 4px;">Hi ${payload.customerName},</p>
-    <p style="color: #64748b; font-size: 15px; margin: 0 0 24px;">Your order from <strong>${payload.churchName}</strong> has been confirmed.</p>
+    <p style="color: #64748b; font-size: 15px; margin: 0 0 4px;">Hi ${escapeHtml(payload.customerName)},</p>
+    <p style="color: #64748b; font-size: 15px; margin: 0 0 24px;">Your order from <strong>${escapeHtml(payload.churchName)}</strong> has been confirmed.</p>
     <div style="background: #f1f5f9; border-radius: 8px; padding: 16px 20px;">
       <p style="color: #475569; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin: 0 0 4px;">Order #${payload.orderNumber}</p>
       ${itemsTable}
@@ -252,7 +253,7 @@ function buildSimpleBody(payload: OrderNotificationPayload, message: Notificatio
   const total = formatCents(payload.total);
 
   return `
-    <p style="color: #64748b; font-size: 15px; margin: 0 0 4px;">Hi ${payload.customerName},</p>
+    <p style="color: #64748b; font-size: 15px; margin: 0 0 4px;">Hi ${escapeHtml(payload.customerName)},</p>
     <p style="color: #64748b; font-size: 15px; margin: 0 0 24px;">${message.body}</p>
     <div style="background: #f1f5f9; border-radius: 8px; padding: 16px 20px;">
       <p style="color: #475569; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin: 0 0 4px;">Order #${payload.orderNumber}</p>
@@ -328,14 +329,14 @@ export async function sendStaffNewOrderEmail(orderId: string): Promise<void> {
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8fafc; margin: 0; padding: 20px;">
   <div style="max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
     <div style="background: #0f172a; padding: 24px; text-align: center;">
-      <p style="color: #94a3b8; font-size: 13px; margin: 0;">${order.church.name}</p>
+      <p style="color: #94a3b8; font-size: 13px; margin: 0;">${escapeHtml(order.church.name)}</p>
     </div>
     <div style="padding: 32px 24px;">
       <h1 style="font-size: 22px; font-weight: 600; color: #0f172a; margin: 0 0 16px;">New order received</h1>
       <div style="background: #f1f5f9; border-radius: 8px; padding: 16px 20px;">
         <p style="color: #475569; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin: 0 0 8px;">Order #${order.number}</p>
-        <p style="color: #0f172a; font-size: 14px; margin: 0 0 4px;"><strong>Customer:</strong> ${order.customer.name}${order.customer.phone ? ` · ${order.customer.phone}` : ""}</p>
-        <p style="color: #0f172a; font-size: 14px; margin: 0;"><strong>Items:</strong> ${itemList}</p>
+        <p style="color: #0f172a; font-size: 14px; margin: 0 0 4px;"><strong>Customer:</strong> ${escapeHtml(order.customer.name)}${order.customer.phone ? ` · ${escapeHtml(order.customer.phone)}` : ""}</p>
+        <p style="color: #0f172a; font-size: 14px; margin: 0;"><strong>Items:</strong> ${escapeHtml(itemList)}</p>
       </div>
     </div>
     <div style="padding: 16px 24px; border-top: 1px solid #e2e8f0;">
@@ -405,7 +406,7 @@ function buildWelcomeEmailHtml(displayName: string): string {
     </div>
     <div style="padding: 32px 24px;">
       <h1 style="font-size: 22px; font-weight: 600; color: #0f172a; margin: 0 0 16px;">Welcome to Steward · Table</h1>
-      <p style="color: #64748b; font-size: 15px; margin: 0 0 24px;">Hi ${displayName}, your account has been created. You can now sign in and start managing your church orders.</p>
+      <p style="color: #64748b; font-size: 15px; margin: 0 0 24px;">Hi ${escapeHtml(displayName)}, your account has been created. You can now sign in and start managing your church orders.</p>
     </div>
     <div style="padding: 16px 24px; border-top: 1px solid #e2e8f0;">
       <p style="color: #94a3b8; font-size: 12px; margin: 0; text-align: center;">
@@ -435,7 +436,7 @@ function buildEmailHtml(payload: OrderNotificationPayload, message: Notification
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8fafc; margin: 0; padding: 20px;">
   <div style="max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
     <div style="background: #0f172a; padding: 24px; text-align: center;">
-      <p style="color: #94a3b8; font-size: 13px; margin: 0;">${payload.churchName}</p>
+      <p style="color: #94a3b8; font-size: 13px; margin: 0;">${escapeHtml(payload.churchName)}</p>
     </div>
     <div style="padding: 32px 24px;">
       <h1 style="font-size: 22px; font-weight: 600; color: #0f172a; margin: 0 0 16px;">${message.headline}</h1>

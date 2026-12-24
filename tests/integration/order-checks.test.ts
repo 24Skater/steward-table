@@ -135,6 +135,19 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
     expect(await ordersHere()).toBe(before);
   });
 
+  it("refuses guests, by cash or card, once a catalog is closed", async () => {
+    const setStatus = (status: "OPEN" | "CLOSED") =>
+      raw.catalog.update({ where: { id: mine.catalogId }, data: { status } });
+    await setStatus("CLOSED");
+    try {
+      const cash = await guestOrder(post("/api/storefront/orders", cart([line()])));
+      const card = await stripeCheckout(post("/api/storefront/stripe/checkout", cart([line()])));
+      expect([cash.status, card.status]).toEqual([409, 400]);
+    } finally {
+      await setStatus("OPEN");
+    }
+  });
+
   it("does not record another church's delivery zone", async () => {
     const address = { line1: "1 St", city: "T", region: "R", postalCode: "00000", country: "US" };
     const res = await guestOrder(

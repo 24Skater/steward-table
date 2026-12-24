@@ -24,7 +24,7 @@ export default async function CatalogDetailPage({
     where: { id: catalogId, churchId: membership.churchId },
     include: {
       items: {
-        where: { deletedAt: null },
+        where: { deletedAt: null, item: { deletedAt: null } },
         orderBy: { sortOrder: "asc" },
         include: {
           item: {
