@@ -178,7 +178,7 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   charged and not refunded. Find them:
 
   ```sql
-  SELECT c.name, o.number, o."createdAt", p.amount
+  SELECT c.slug, o.number, o."createdAt", p.amount
   FROM orders o
   JOIN payments p ON p."orderId" = o.id
   JOIN churches c ON c.id = o."churchId"
@@ -200,10 +200,13 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   rest, or settled it some other way, tell the app to leave it alone:
 
   ```sql
-  UPDATE payments SET status = 'REFUNDED'
+  UPDATE payments SET status = 'PARTIALLY_REFUNDED'
   WHERE "orderId" = (SELECT id FROM orders WHERE number = 1001
     AND "churchId" = (SELECT id FROM churches WHERE slug = 'your-church'));
   ```
+
+  This stays true after the upgrade: canceling an order refunds everything Stripe still
+  holds for it, even if you refunded part of it in Stripe and meant to keep the rest.
 - **If you changed your Stripe account,** payments taken before the change can only be
   refunded in the old account. The app cannot do it.
 - **Check who your owners are.** Administrators could give anyone, themselves included,
