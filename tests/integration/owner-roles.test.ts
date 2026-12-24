@@ -120,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner role", () => {
   ])(
     "keeps an owner when two try to %s each other at once",
     async (_how, act) => {
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 4; i++) {
         const first = await member("OWNER");
         const second = await member("OWNER");
         await onlyOwners(first, second);

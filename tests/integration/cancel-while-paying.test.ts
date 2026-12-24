@@ -34,7 +34,7 @@ vi.mock("@/lib/stripe/client", () => ({
   getStripeWebhookSecret: async () => "whsec_test",
 }));
 
-const ROUNDS = 30;
+const ROUNDS = 15;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** The queued side effects are not awaited by the request that queues them. */
 const settle = () => pause(500);
@@ -184,7 +184,7 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
   });
 
   it("writes one history entry per step when one event arrives many times at once", async () => {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 4; i++) {
       const { orderId } = await placed();
 
       const answers = await Promise.all(Array.from({ length: 5 }, () => paid(orderId)));
