@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
-import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, OrderChangedError, transition } from "@/lib/orders/transitions";
 import { closePaymentPage } from "@/lib/payments/close-payment-page";
 import { refundBeforeMarking } from "@/lib/payments/refund-before-marking";
 import { can, statusAction } from "@/lib/rbac/can";
@@ -137,8 +137,11 @@ export async function POST(req: NextRequest) {
       if (targetStatus === "CANCELED") await closePaymentPage(orderId, churchId);
       updated++;
     } catch (err) {
-      if (err instanceof InvalidTransitionError) {
-        fail(`it is ${words(order.status)}, so it cannot be changed to ${words(targetStatus)}.`);
+      // The error carries the status the order has now, which may no longer be the one read.
+      if (err instanceof OrderChangedError) {
+        fail(`it is now ${words(err.from)}. Reload the page and try again.`);
+      } else if (err instanceof InvalidTransitionError) {
+        fail(`it is ${words(err.from)}, so it cannot be changed to ${words(targetStatus)}.`);
       } else {
         console.error("[bulk-status] change failed", { orderId, err });
         fail("something went wrong. Reload the page and check it.");

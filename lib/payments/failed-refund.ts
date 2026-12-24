@@ -33,7 +33,18 @@ export async function recordFailedRefund(orderId: string, refund: FailedRefund):
     if (!order || !payment) return;
 
     const rows = await tx.refund.findMany({ where: { orderId } });
-    const row = rows.find((r) => r.externalId === refund.id || r.id === refund.rowId);
+    // A refund made in Stripe's dashboard is written down here without Stripe's id.
+    // shortcut: several of them share one row with the summed amount, which none matches;
+    // list Stripe's refunds here if churches refund in pieces there.
+    const row =
+      rows.find((r) => r.externalId === refund.id || r.id === refund.rowId) ??
+      rows.find(
+        (r) =>
+          r.paymentId === payment.id &&
+          r.status === "COMPLETED" &&
+          !r.externalId &&
+          r.amount === refund.amount,
+      );
     if (row?.status === "FAILED") return;
     if (row) {
       await tx.refund.update({

@@ -59,7 +59,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
   async function paid(
     status: OrderStatus,
     paymentStatus: "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED",
-    refunds: { amount: number; externalId: string }[] = [],
+    refunds: { amount: number; externalId: string | null }[] = [],
   ) {
     const n = ++count;
     const intent = `pi_${run}_${n}`;
@@ -217,6 +217,17 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
     const { orderId, intent } = await paid("COMPLETED", "CAPTURED");
     await failed(intent, `re_${run}_dashboard`);
     expect(await state(orderId)).toMatchObject({ payment: "CAPTURED", refunds: ["FAILED"] });
+  });
+
+  it("is matched to a dashboard refund recorded without Stripe's id", async () => {
+    const { orderId, intent } = await paid("CANCELED", "REFUNDED", [
+      { amount: 1000, externalId: null },
+    ]);
+    await failed(intent, `re_${run}_unnamed`);
+    expect(await state(orderId)).toMatchObject({ refunds: ["FAILED"], notices: 1 });
+
+    mocks.create.mockResolvedValue({ id: `re_again_unnamed${run}`, status: "succeeded" });
+    expect((await retry(orderId)).status).toBe(200);
   });
 
   it("ignores a payment this app does not know", async () => {
