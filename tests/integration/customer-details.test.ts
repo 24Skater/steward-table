@@ -110,6 +110,47 @@ describe.skipIf(!process.env.DATABASE_URL)("who sees a customer's details", () =
     await expect(opened).rejects.toThrow(new RegExp(`^redirect:${home}$`));
   });
 
+  it("shows a driver only the deliveries given to them", async () => {
+    const { churchId } = church;
+    const other = (await makeUser("driver2")).id;
+    const deliver = async (number: number, driverId: string) =>
+      raw.order.create({
+        data: {
+          churchId,
+          customerId,
+          number,
+          status: "READY",
+          catalogId: church.catalogId,
+          channel: "ONLINE",
+          currency: "USD",
+          receiptLanguageVersion: 1,
+          fulfillment: "DELIVERY",
+          subtotal: 1000,
+          total: 1000,
+          deliveryInfo: {
+            create: {
+              driverId,
+              recipientName: "Private Person",
+              phone: "5550100",
+              line1: "1 Main St",
+              city: "Town",
+              region: "TX",
+              postalCode: "75001",
+              country: "US",
+            },
+          },
+        },
+      });
+    await deliver(21, users.DRIVER);
+    await deliver(22, other);
+
+    mocks.session = await sessionFor(users.DRIVER);
+    const page = (await DriversPage()) as unknown as {
+      props: { children: { props: { orders?: { number: number }[] } }[] };
+    };
+    expect(page.props.children[1]?.props.orders?.map((o) => o.number)).toEqual([21]);
+  });
+
   const apis: [string, () => Promise<Response>][] = [
     ["the customer list", () => customers(request("/api/customers"))],
     ["phone lookup", () => lookup(request("/api/customers/lookup?phone=5550100555"))],

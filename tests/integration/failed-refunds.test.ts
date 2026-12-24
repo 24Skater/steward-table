@@ -57,7 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
   /** A card order of 10.00, with what has been written down about refunding it. */
   async function paid(
     status: OrderStatus,
-    paymentStatus: "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED",
+    paymentStatus: "PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED",
     refunds: { amount: number; externalId: string | null }[] = [],
   ) {
     const n = ++count;
@@ -105,13 +105,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
   async function failed(
     intent: string,
     id: string,
-    over: { type?: string; amount?: number; metadata?: Record<string, string> } = {},
+    over: { type?: string; status?: string; metadata?: Record<string, string> } = {},
   ) {
     const object = {
       id,
       payment_intent: intent,
-      amount: over.amount ?? 1000,
-      status: "failed",
+      amount: 1000,
+      status: over.status ?? "failed",
       metadata: over.metadata ?? {},
     };
     const event = { id: `evt_${++count}`, type: over.type ?? "refund.failed", data: { object } };
@@ -247,6 +247,75 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
     const seen = await whileLocked(orderId, () => refundCapturedPayment(orderId));
     expect(seen).toMatchObject({ payment: "CAPTURED", refunds: [] });
     expect(await state(orderId)).toMatchObject({ payment: "REFUNDED", refunds: ["COMPLETED"] });
+  });
+
+  it("is left alone by an event that reports the refund succeeded", async () => {
+    const id = `re_${run}_fine`;
+    const { orderId, intent } = await paid("REFUNDED", "REFUNDED", [
+      { amount: 1000, externalId: id },
+    ]);
+    await failed(intent, id, { type: "charge.refund.updated", status: "succeeded" });
+    expect(await state(orderId)).toMatchObject({ refunds: ["COMPLETED"], notices: 0 });
+  });
+
+  it("counts a canceled refund as failed", async () => {
+    const id = `re_${run}_called_off`;
+    const { orderId, intent } = await paid("REFUNDED", "REFUNDED", [
+      { amount: 1000, externalId: id },
+    ]);
+    await failed(intent, id, { status: "canceled" });
+    expect(await state(orderId)).toMatchObject({ refunds: ["FAILED"], notices: 1 });
+  });
+
+  it("is matched by our own row id before Stripe's id was written down", async () => {
+    const { orderId, intent } = await paid("CANCELED", "REFUNDED");
+    const payment = await raw.payment.findFirstOrThrow({ where: { orderId } });
+    const row = await raw.refund.create({
+      data: { orderId, paymentId: payment.id, amount: 1000, reason: "test", status: "PENDING" },
+    });
+    await failed(intent, `re_${run}_ours`, { metadata: { refundId: row.id } });
+    expect((await state(orderId)).refunds).toEqual(["FAILED"]);
+  });
+
+  it("waits for the order's lock before recording a failure", async () => {
+    const { orderId, intent } = await paid("COMPLETED", "CAPTURED");
+    const seen = await whileLocked(orderId, () => failed(intent, `re_${run}_wait`));
+    expect(seen).toMatchObject({ refunds: [], notices: 0 });
+    expect(await state(orderId)).toMatchObject({ refunds: ["FAILED"], notices: 1 });
+  });
+
+  it("is not offered on a canceled order whose refund has not failed", async () => {
+    const { orderId } = await paid("CANCELED", "CAPTURED");
+    expect((await retry(orderId)).status).toBe(422);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("does not let one church's signed event touch another church's order", async () => {
+    const { orderId, intent } = await paid("COMPLETED", "PENDING");
+    const other = await makeChurch();
+    const event = {
+      id: `evt_${++count}`,
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          payment_status: "paid",
+          payment_intent: intent,
+          amount_total: 1000,
+          currency: "usd",
+          metadata: { orderId, churchId: other.churchId },
+        },
+      },
+    };
+    mocks.event.mockReturnValue(event);
+    const res = await webhook(
+      new NextRequest("http://localhost/api/webhooks/stripe", {
+        method: "POST",
+        headers: { "stripe-signature": "t" },
+        body: JSON.stringify(event),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect((await state(orderId)).payment).toBe("PENDING");
   });
 
   it("ignores a payment this app does not know", async () => {
