@@ -148,6 +148,15 @@ export class PlatformClient {
       return { ...entry, stale: false, degraded: false };
     } catch (error) {
       this.failures.set(orgId, { at: this.now(), error });
+      if (cached) {
+        const expired = this.now() - cached.fetchedAt >= this.failOpenWindowMs;
+        this.onWarning(
+          expired
+            ? "The console is unreachable beyond the fail-open window; this church is now read-only."
+            : "The console is unreachable; using cached entitlements.",
+          error,
+        );
+      }
       return this.withoutConsole(orgId, cached, error);
     }
   }
@@ -160,16 +169,11 @@ export class PlatformClient {
   ): EntitlementSnapshot {
     if (!cached) throw new PlatformUnavailableError(orgId, error);
 
-    const outage = this.now() - cached.fetchedAt;
-    if (outage < this.failOpenWindowMs) {
-      this.onWarning("Serving cached entitlements; the console is unreachable.", error);
+    // Measured from the last success, however many failures there have been.
+    if (this.now() - cached.fetchedAt < this.failOpenWindowMs) {
       return { ...cached, stale: true, degraded: false };
     }
 
-    this.onWarning(
-      "Console unreachable beyond the fail-open window; degrading to read-only.",
-      error,
-    );
     return {
       ...cached,
       entitlements: clampToReadOnly(cached.entitlements),
@@ -179,17 +183,14 @@ export class PlatformClient {
   }
 
   private async fetchAndVerify(orgId: string): Promise<CacheEntry> {
-    const response = await this.request(
+    const body = await this.requestJson<{ token: string; issuer: string }>(
       `${this.consoleUrl}/v1/orgs/${encodeURIComponent(orgId)}/entitlements`,
       { headers: { authorization: `Bearer ${this.serviceToken}` } },
     );
-
-    if (!response.ok) {
-      throw new Error(`Entitlement request failed with ${response.status}.`);
-    }
-
-    const body = (await response.json()) as { token: string; issuer: string };
     const claims = await this.verify(body.token, body.issuer);
+    if (claims.org?.id !== orgId) {
+      throw new Error("Entitlement token was issued for another organization.");
+    }
 
     return { org: claims.org, entitlements: claims.entitlements, fetchedAt: this.now() };
   }
@@ -222,26 +223,35 @@ export class PlatformClient {
     const fresh = this.jwks !== null && this.now() - this.jwksFetchedAt < this.jwksCacheMs;
     if (!force && fresh && this.jwks) return this.jwks;
 
-    const response = await this.request(`${this.consoleUrl}/.well-known/jwks.json`, {});
-    if (!response.ok) {
+    try {
+      const body = await this.requestJson<JSONWebKeySet>(
+        `${this.consoleUrl}/.well-known/jwks.json`,
+        {},
+      );
+      if (!Array.isArray(body?.keys)) throw new Error("JWKS response has no keys array.");
+      this.jwks = body;
+    } catch (error) {
       // Keys we already hold are better than none; a failed refetch is not a
       // reason to stop verifying tokens we can still verify.
       if (this.jwks) return this.jwks;
-      throw new Error(`JWKS request failed with ${response.status}.`);
+      throw error;
     }
-
-    this.jwks = (await response.json()) as JSONWebKeySet;
     this.jwksFetchedAt = this.now();
     return this.jwks;
   }
 
-  private async request(url: string, init: RequestInit): Promise<Response> {
+  private async requestJson<T>(url: string, init: RequestInit): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
     try {
-      return await this.doFetch(url, { ...init, signal: controller.signal });
+      const response = await this.doFetch(url, { ...init, signal: controller.signal });
+      if (!response.ok) throw new Error(`Request to ${url} failed with ${response.status}.`);
+      // Read here, so a body that stalls is cut off by the same timer.
+      return (await response.json()) as T;
     } finally {
       clearTimeout(timer);
+      // An error answer is never read, and would keep its socket open.
+      controller.abort();
     }
   }
 }
