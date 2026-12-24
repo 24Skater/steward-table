@@ -106,14 +106,15 @@ export default async function StorefrontLayout({ children, params }: StorefrontL
                 : undefined
             }
           >
+            {/* No backdrop blur: it would pin the cart's fixed bottom bar to the header, on top of it. */}
             <header
-              className="sticky top-0 z-40 border-b border-slate-100 bg-white/95 backdrop-blur-sm"
+              className="sticky top-0 z-40 border-b border-slate-100 bg-white"
               style={church.accentColor ? { borderBottomColor: church.accentColor } : undefined}
             >
               <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
                 <Link
                   href={`/${churchSlug}/menu`}
-                  className="flex items-center gap-2.5 text-lg font-semibold text-slate-800 hover:text-slate-600"
+                  className="flex min-w-0 items-center gap-2.5 text-lg font-semibold text-slate-800 hover:text-slate-600"
                 >
                   {church.logoUrl ? (
                     <img

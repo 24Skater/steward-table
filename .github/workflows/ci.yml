@@ -180,7 +180,7 @@ jobs:
         run: npx prisma migrate deploy
 
       - name: Seed
-        run: pnpm db:seed
+        run: pnpm db:seed:multi
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium

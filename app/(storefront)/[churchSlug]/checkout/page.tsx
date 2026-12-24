@@ -332,7 +332,8 @@ export default function CheckoutPage() {
 
       const data = (await res.json()) as { orderId: string; orderNumber: number };
       clearCart();
-      router.push(`/${churchSlug}/order/${data.orderId}`);
+      // A full load: router.push was sometimes dropped here, leaving "Your cart is empty".
+      window.location.assign(`/${churchSlug}/order/${data.orderId}`);
     } catch {
       setError("Network error. Please check your connection and try again.");
     } finally {
