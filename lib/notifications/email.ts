@@ -3,6 +3,7 @@ import { escapeHtml } from "@/lib/html";
 import { contactOf } from "@/lib/orders/order-contact";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
 import { addressFor } from "@/lib/platform/church-host";
+import { isEmail } from "@/lib/validation/email";
 import { Resend } from "resend";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
@@ -121,8 +122,9 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
 
   if (!order) return;
   const contact = contactOf(order.payments);
-  const to = contact.contactEmail ?? order.customer?.email;
-  if (!to) return;
+  const to = (contact.contactEmail ?? order.customer?.email)?.trim();
+  // One plain address: "Name <a@b>" would reach a@b and count as somebody else.
+  if (!to || !isEmail(to)) return;
 
   // Check church notification preferences before sending
   const tokens = order.church.settings?.brandTokens;
@@ -139,7 +141,8 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
     churchSlug: order.church.slug,
     churchName: order.church.name,
     customerEmail: to,
-    customerName: contact.contactName ?? order.customer.name,
+    // The typed name only to the typed address: never a stranger's words to a stored one.
+    customerName: (contact.contactEmail && contact.contactName) || order.customer.name,
     orderNumber: order.number,
     fulfillment: order.fulfillment,
     scheduledFor: order.scheduledFor,

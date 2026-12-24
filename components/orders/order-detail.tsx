@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { OrderContact } from "@/lib/orders/order-contact";
 import type { RefundSummary } from "@/lib/payments/refund-summary";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import Link from "next/link";
@@ -83,6 +84,8 @@ export interface OrderDetailData {
   currentDriverId?: string | null;
   paid: boolean;
   refunds: RefundSummary;
+  /** What the guest typed for this order, which may differ from the stored customer. */
+  contact: OrderContact;
 }
 
 export interface AuditLogEntry {
@@ -152,6 +155,25 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
+
+function TypedContact({
+  customer,
+  contact,
+}: {
+  customer: { name: string; email: string | null };
+  contact: OrderContact;
+}) {
+  const typed = [
+    contact.contactName !== customer.name && contact.contactName,
+    contact.contactEmail !== customer.email && contact.contactEmail,
+  ].filter(Boolean);
+  if (typed.length === 0) return null;
+  return (
+    <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
+      Typed for this order: {typed.join(", ")}
+    </p>
+  );
+}
 
 export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
   const router = useRouter();
@@ -431,6 +453,7 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
                 {order.customer.email && (
                   <p className="text-sm text-slate-600">{order.customer.email}</p>
                 )}
+                <TypedContact customer={order.customer} contact={order.contact} />
               </div>
             </Card>
 

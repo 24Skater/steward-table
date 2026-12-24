@@ -17,8 +17,10 @@ export function orderContact(typed: {
   smsOptIn?: boolean;
 }): OrderContact {
   const email = typed.email?.trim();
+  const name = typed.customerName?.trim();
   return {
-    ...(email ? { contactEmail: email, contactName: typed.customerName.trim() } : {}),
+    ...(email ? { contactEmail: email } : {}),
+    ...(name ? { contactName: name } : {}),
     ...(typed.smsOptIn ? { smsOptIn: true } : {}),
   };
 }

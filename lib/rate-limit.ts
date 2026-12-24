@@ -9,9 +9,36 @@ export type Limit = [key: string, max: number];
 /** A key holds a hash: the table is not the place for addresses and numbers. */
 export const hashed = (value: string) => createHash("sha256").update(value).digest("hex");
 
-/** The entry the nearest proxy added. Anything before it is the caller's to invent. */
+/**
+ * The client, as the outermost of TRUSTED_PROXY_HOPS proxies saw it: each proxy
+ * appends what it received from, and anything further left is the caller's to
+ * invent. Null when there are fewer entries than proxies.
+ */
 export function clientAddress(headers: Headers): string | null {
-  return headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null;
+  const hops = Math.max(1, Number.parseInt(process.env.TRUSTED_PROXY_HOPS ?? "1", 10) || 1);
+  const entries = headers.get("x-forwarded-for")?.split(",") ?? [];
+  const address = entries
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .at(-hops);
+  return address ? network(address) : null;
+}
+
+/** One IPv6 subscriber holds a whole /64, so that is what gets counted. */
+function network(address: string): string {
+  const v4 = address.match(/(?:^|:)((?:\d{1,3}\.){3}\d{1,3})$/)?.[1];
+  if (v4 || !address.includes(":")) return v4 ?? address;
+  const [head = "", tail] = address.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(":") : [];
+    const zeros = Math.max(0, 8 - groups.length - rest.length);
+    groups.push(...Array<string>(zeros).fill("0"), ...rest);
+  }
+  return groups
+    .slice(0, 4)
+    .map((group) => Number.parseInt(group, 16).toString(16))
+    .join(":");
 }
 
 /**
