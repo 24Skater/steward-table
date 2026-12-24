@@ -273,6 +273,13 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   and order again. Anyone with the checkout page open during the upgrade is asked to
   reload it. If you call the guest order or checkout API yourself, send
   `expectedTotal`: the total in cents, fee and tip included.
+- **Messages are limited.** In an hour: five to one email address or phone number, 300
+  for one church, 60 from one visitor, and five sign-in links to one address. Over
+  that the order is still taken and no message is sent. Behind two or more proxies,
+  set `TRUSTED_PROXY_HOPS`.
+- **Guest orders and customers.** A guest order no longer changes the customer already
+  stored under that phone number. The order page no longer offers to text a sign-in link
+  to the guest's phone. Drivers and viewers no longer have the kitchen screens.
 - **Old invitations.** Invitation emails sent before this version link to a page
   that does not exist. Revoke those invitations on the Team page and invite again.
 

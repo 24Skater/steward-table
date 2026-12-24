@@ -133,6 +133,15 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
       return { phone, email };
     }
 
+    it("leaves a typed name out of mail to the stored address", async () => {
+      const before = await known();
+      await order({ phone: before.phone, customerName: "Sam Typed", paymentMethod: "cash" });
+      await vi.waitFor(() => expect(sentTo(before.email)).toHaveLength(1));
+      const mail = sentTo(before.email)[0]?.[0];
+      expect(mail.html).toContain("Pat Known");
+      expect(JSON.stringify(mail)).not.toContain("Sam Typed");
+    });
+
     it.each([
       ["a cash order", "cash"],
       ["a card order", "card"],
@@ -297,6 +306,9 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
       expect(of("2001:db8:1:2::1")).not.toBe(of("2001:db8:1:3::1"));
       expect(of("2001:db8::1")).toBe(of("2001:db8:0:0:9::"));
       expect(of("::ffff:10.1.2.3")).toBe("10.1.2.3");
+      // Some proxies add the port, which is new on every connection.
+      expect(of("1.2.3.4:5678")).toBe("1.2.3.4");
+      expect(of("::ffff:10.1.2.3:443")).toBe("10.1.2.3");
       expect(of("::::::::::::")).toBeTruthy();
     });
 
