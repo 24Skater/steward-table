@@ -7,8 +7,8 @@
 
 const PLACEHOLDER = "{slug}";
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-/** Nothing, "https", or the "https, http" a chain of proxies leaves. */
-const FORWARDED_SCHEME = /^(https?(\s*,\s*https?)*)?$/i;
+/** One value or none: a list from a chain of proxies breaks every Auth.js call. */
+const FORWARDED_SCHEME = /^(https?)?$/i;
 
 function template(): string | null {
   return process.env.PLATFORM_CHURCH_HOST?.trim().toLowerCase() || null;
@@ -24,6 +24,11 @@ export function configProblems(): string[] {
   const problems: string[] = [];
   if (!template()?.includes(PLACEHOLDER)) {
     problems.push(`PLATFORM_CHURCH_HOST has no ${PLACEHOLDER}, so no page will be found.`);
+  }
+  if (template()?.includes("/")) {
+    problems.push(
+      'PLATFORM_CHURCH_HOST is a host name, with no "/": a scheme or slash matches none.',
+    );
   }
   for (const name of ["NEXTAUTH_URL", "AUTH_URL"]) {
     if (process.env[name]) {

@@ -97,13 +97,12 @@ Links are built from the church's stored address, never from the request. The
 proxy must pass the `Host` header through and overwrite `X-Forwarded-Host` and
 `X-Forwarded-Proto`: sign-in links are written from them. A request whose
 forwarded host differs from `Host`, or whose forwarded scheme is not `http` or
-`https`, is not found. A chain of proxies that sends a list such as
-`https, http` can browse, but cannot sign in: have the outermost proxy send one
-value.
+`https`, is not found. The proxy must send exactly one scheme: with a list such
+as `https, http` the whole site is not found and the Stripe webhook fails.
 
-Without `PLATFORM_CHURCH_HOST`, set `NEXTAUTH_URL`. With `AUTH_TRUST_HOST` and no
-`NEXTAUTH_URL`, sign-in links follow those two headers, so anyone who can reach
-the app without a proxy that overwrites them can choose where a link points.
+Without `PLATFORM_CHURCH_HOST`, set `NEXTAUTH_URL`. In production, sign-in links
+are not emailed without it (or `AUTH_URL`), because they would follow the
+request's headers and a forged one could point them at another site.
 
 Register the sign-in callback of any provider for every host
 (`https://*.example.org/auth/callback/<provider>`, where the provider allows a

@@ -19,6 +19,8 @@ describe("settings that would break church hosts", () => {
     ["NEXTAUTH_URL", "https://table.example.test", /Unset NEXTAUTH_URL/],
     ["AUTH_URL", "https://table.example.test", /Unset AUTH_URL/],
     ["PLATFORM_CHURCH_HOST", "table.example.test", /\{slug\}/],
+    ["PLATFORM_CHURCH_HOST", "https://{slug}-table.example.test", /no "\/"/],
+    ["PLATFORM_CHURCH_HOST", "{slug}-table.example.test/", /no "\/"/],
     ["PLATFORM_ROOT_DOMAIN", "", /PLATFORM_ROOT_DOMAIN/],
   ])("reports %s=%s", (name, value, message) => {
     vi.stubEnv(name, value);

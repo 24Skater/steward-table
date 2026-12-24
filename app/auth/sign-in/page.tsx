@@ -64,7 +64,9 @@ export default async function SignInPage({
                     ? "An account already exists with that email. Sign in with your original method."
                     : error === "AccessDenied"
                       ? "That address is not verified with the identity provider yet. Verify it there, or sign in below the way you did before."
-                      : "Something went wrong. Please try again."}
+                      : error === "Configuration"
+                        ? "Sign-in by email is not set up on this server. Sign in another way, or tell your administrator."
+                        : "Something went wrong. Please try again."}
               </div>
             )}
 

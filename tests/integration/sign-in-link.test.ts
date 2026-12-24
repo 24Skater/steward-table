@@ -1,5 +1,7 @@
 import SignInPage from "@/app/auth/sign-in/page";
+import { signIn } from "@/lib/auth";
 import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Church, cleanUp, makeChurch, raw } from "./two-churches";
 
@@ -95,6 +97,50 @@ describe.skipIf(!process.env.DATABASE_URL)("the emailed sign-in link", () => {
     ["a host that is nobody's", { host: "evil.test" }],
   ])("sends nothing from a path the middleware does not check, with %s", async (_what, headers) => {
     expect(await ask(headers)).toEqual([]);
+  });
+
+  describe("self-hosted in production with no address of its own", () => {
+    beforeEach(() => {
+      vi.stubEnv("PLATFORM_CHURCH_HOST", "");
+      vi.stubEnv("AUTH_URL", undefined);
+      vi.stubEnv("NODE_ENV", "production");
+    });
+
+    it("sends no link, says why, and shows the person a sentence", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      mocks.headers = new Headers({ host: "evil.test" });
+      await expect(signIn("resend", { email, redirectTo: "/orders" })).rejects.toThrow(
+        "redirect:/auth/sign-in?error=Configuration",
+      );
+      expect(sent).toEqual([]);
+      expect(log).toHaveBeenCalledWith("Set NEXTAUTH_URL: sign-in links are not sent without it.");
+      log.mockRestore();
+
+      const page = await SignInPage({
+        searchParams: Promise.resolve({ error: "Configuration" }),
+      });
+      expect(renderToStaticMarkup(page)).toContain("Sign-in by email is not set up");
+    });
+
+    it("counts an empty AUTH_URL as no address, as Auth.js does", async () => {
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      vi.stubEnv("AUTH_URL", "");
+      vi.stubEnv("NEXTAUTH_URL", "http://church.test");
+      expect(await ask({ "x-forwarded-host": "evil.test" })).toEqual([]);
+    });
+
+    it("leaves the other ways of signing in alone", async () => {
+      mocks.headers = new Headers({ host: "church.test" });
+      await expect(signIn("google", { redirectTo: "/orders" })).rejects.toThrow(
+        /redirect:(?!\/auth\/sign-in\?error)/,
+      );
+    });
+
+    it.each(["NEXTAUTH_URL", "AUTH_URL"])("sends the link once %s is set", async (name) => {
+      vi.stubEnv(name, "http://church.test/auth");
+      const links = await ask({ "x-forwarded-host": "evil.test" });
+      expect(links[0]).toMatch(/^http:\/\/church\.test\/auth\/callback\/resend\?/);
+    });
   });
 
   it("links to NEXTAUTH_URL whatever the request says, when self-hosted", async () => {

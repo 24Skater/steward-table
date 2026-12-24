@@ -188,10 +188,13 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
   it("believes no forwarded scheme but http and https", async () => {
     const status = async (proto: string) =>
       (await visit(hostOf(a), "/auth/sign-in", "POST", { "x-forwarded-proto": proto })).status;
-    for (const proto of ["https", "http", "https,http", "https, http"]) {
+    for (const proto of ["https", "http", "HTTPS", ""]) {
       expect(await status(proto)).toBe(200);
     }
-    expect(await status("https://evil.test/x?")).toBe(404);
+    // A list breaks every request that reaches Auth.js, so fail the whole site.
+    for (const proto of ["https,http", "https, http", "https://evil.test/x?"]) {
+      expect(await status(proto)).toBe(404);
+    }
   });
 
   it("leaves the console, the scheduler and Stripe able to call by any name", async () => {

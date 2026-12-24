@@ -141,6 +141,10 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Set `NEXTAUTH_URL` to the app's public address.** Without it (or `AUTH_URL`),
+  a production server no longer emails sign-in links: a forged request could
+  point them at another site. Other ways of signing in are unaffected. This does
+  not apply with `PLATFORM_CHURCH_HOST`.
 - **Before upgrading, mark every collected order as picked up.** Open Orders, choose
   All, and look for orders still waiting for pickup. The no-show sweep did not work in
   earlier versions. Its first run cancels, **and refunds**, every order from the last 7
