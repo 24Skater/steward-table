@@ -2,6 +2,7 @@ import { TopBar } from "@/components/layout/top-bar";
 import { Badge } from "@/components/ui/badge";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import type { RefundStatus } from "@prisma/client";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -48,6 +49,7 @@ export default async function RefundsPage({
 
   const activeMembership = session.user.memberships?.find((m) => m.status === "ACTIVE");
   if (!activeMembership) redirect("/auth/sign-in");
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const { churchId } = activeMembership;
 

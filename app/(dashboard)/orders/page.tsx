@@ -3,6 +3,7 @@ import { OrdersPage } from "@/components/orders";
 import type { DriverOption, OrderRowData } from "@/components/orders";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { redirect } from "next/navigation";
 
 export type DateRange = "today" | "week" | "month" | "all" | "scheduled";
@@ -49,6 +50,7 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
   if (!activeMembership) {
     redirect("/auth/sign-in");
   }
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const { churchId } = activeMembership;
 

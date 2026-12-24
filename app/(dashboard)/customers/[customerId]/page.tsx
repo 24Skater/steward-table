@@ -3,7 +3,7 @@ import type { CustomerDetailData } from "@/components/customers/customer-detail-
 import { TopBar } from "@/components/layout/top-bar";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { can } from "@/lib/rbac/can";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { redirect } from "next/navigation";
 
 export default async function CustomerDetailRoute({
@@ -21,16 +21,9 @@ export default async function CustomerDetailRoute({
     redirect("/auth/sign-in");
   }
 
-  const { churchId, roles } = activeMembership;
+  const { churchId } = activeMembership;
 
-  const permission = await can("order.read", {
-    userId: session.user.id,
-    churchId,
-    roles,
-  });
-  if (!permission.allowed) {
-    redirect("/");
-  }
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const { customerId } = await params;
 

@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { can } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { PrintButton } from "./print-button";
@@ -83,6 +84,13 @@ export default async function KitchenPrintPage() {
   if (!membership) {
     redirect("/auth/sign-in");
   }
+
+  const { allowed } = await can("order.kitchen", {
+    userId: session.user.id,
+    churchId: membership.churchId,
+    roles: membership.roles,
+  });
+  if (!allowed) redirect("/");
 
   const orders: RawOrder[] = await fetchActiveOrders(membership.churchId);
 
