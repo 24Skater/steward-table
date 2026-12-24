@@ -66,9 +66,11 @@ export default async function SignInPage({
                       ? "That address is not verified with the identity provider yet. Verify it there, or sign in below the way you did before."
                       : error === "Configuration"
                         ? "Sign-in by email is not set up on this server. Sign in another way, or tell your administrator."
-                        : error === "TooManyLinks"
-                          ? "Too many sign-in links were asked for. Use the newest one in your email, or try again in an hour."
-                          : "Something went wrong. Please try again."}
+                        : error === "BadAddress"
+                          ? "That does not look like an email address. Check it and try again."
+                          : error === "TooManyLinks"
+                            ? "Too many sign-in links were asked for. Use the newest one in your email, or try again in an hour."
+                            : "Something went wrong. Please try again."}
               </div>
             )}
 

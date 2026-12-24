@@ -62,12 +62,12 @@ export const effectQueue: SideEffectQueue = {
   },
 };
 
-const MESSAGES = /^(email\.|sms\.|notify\.staff)/;
+const GUEST_MESSAGES = /^(email\.|sms\.)/;
 
-/** Everything an order does, except send: for a request over a message limit. */
+/** Everything an order does, except message the guest: for a request over a limit. */
 export const quietQueue: SideEffectQueue = {
   async enqueue(effect: SideEffect): Promise<void> {
-    if (!MESSAGES.test(effect.kind)) void dispatch(effect);
+    if (!GUEST_MESSAGES.test(effect.kind)) void dispatch(effect);
   },
 };
 

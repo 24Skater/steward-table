@@ -331,6 +331,7 @@ whether the app works.
 | `PLATFORM_CHURCH_HOST` | no | unset | One hostname per church, e.g. `{slug}-table.example.org`. See [a host for each church](docs/MULTI-TENANCY.md#a-host-for-each-church) |
 | `CRON_SECRET` | for scheduled jobs | — | Bearer token for `/api/cron/no-show-sweep`, which refuses every call without it |
 | `AUTH_TRUST_HOST` | on CI | `true` | Required behind a proxy and on CI runners |
+| `TRUSTED_PROXY_HOPS` | behind two or more proxies | `1` | How many proxies add to `X-Forwarded-For`, so that message limits count the visitor and not a proxy. A CDN in front of Caddy is `2`, and also needs the CDN in Caddy's `trusted_proxies` |
 | `ENCRYPTION_KEY` | for Stripe | — | AES-256-GCM key for stored church API keys |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | no | — | Google sign-in |
 | `RESEND_API_KEY` | no | — | Emailed sign-in links and receipts |

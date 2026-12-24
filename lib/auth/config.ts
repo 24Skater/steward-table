@@ -3,6 +3,7 @@ import { sendWelcomeEmail } from "@/lib/notifications/email";
 import { defaultSenderAddress } from "@/lib/platform-domain";
 import { churchHostsOn, slugFromHost } from "@/lib/platform/church-host";
 import { clientAddress, hashed, withinLimits } from "@/lib/rate-limit";
+import { isEmail } from "@/lib/validation/email";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import type { NextAuthConfig } from "next-auth";
@@ -174,8 +175,10 @@ export const authConfig: NextAuthConfig = {
       if (!user?.email) return false;
 
       // Anybody can ask for a link to be emailed to anybody.
-      if (email?.verificationRequest && !(await mayEmailLink(user.email))) {
-        return "/auth/sign-in?error=TooManyLinks";
+      if (email?.verificationRequest) {
+        // Refused before counting: respelling an address would dodge its limit.
+        if (!isEmail(user.email)) return "/auth/sign-in?error=BadAddress";
+        if (!(await mayEmailLink(user.email))) return "/auth/sign-in?error=TooManyLinks";
       }
 
       // Single sign-on is the one path that can land on an account which

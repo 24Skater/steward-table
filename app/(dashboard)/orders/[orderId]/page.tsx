@@ -4,6 +4,7 @@ import { OrderDetail } from "@/components/orders/order-detail";
 import type { AuditLogEntry, OrderDetailData } from "@/components/orders/order-detail";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { contactOf } from "@/lib/orders/order-contact";
 import { refundSummary } from "@/lib/payments/refund-summary";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { notFound, redirect } from "next/navigation";
@@ -110,6 +111,10 @@ export default async function OrderDetailPage({
   });
 
   const payment = raw.payments[0] ?? null;
+  // Every payment, pending ones too: what the guest typed is kept on whichever there is.
+  const contact = contactOf(
+    await db.payment.findMany({ where: { orderId }, select: { metadata: true } }),
+  );
   const order: OrderDetailData = {
     id: raw.id,
     number: raw.number,
@@ -163,6 +168,7 @@ export default async function OrderDetailPage({
       : null,
     currentDriverId: raw.deliveryInfo?.driverId ?? null,
     paid: payment !== null,
+    contact,
     refunds: refundSummary(raw.total, payment, raw.refunds),
   };
 

@@ -1,14 +1,18 @@
+import OrderPage from "@/app/(dashboard)/orders/[orderId]/page";
 import KitchenPage from "@/app/(kitchen)/kitchen/[slug]/page";
 import { GET as kitchenStream } from "@/app/api/sse/kitchen/[slug]/route";
 import { GET as ordersStream } from "@/app/api/sse/orders/route";
 import { POST as cancelOrder } from "@/app/api/storefront/orders/[orderId]/cancel/route";
 import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
+import { POST as volunteerOrder } from "@/app/api/v/[token]/orders/route";
 import { POST as stripeWebhook } from "@/app/api/webhooks/stripe/route";
 import SignInPage from "@/app/auth/sign-in/page";
 import { authConfig } from "@/lib/auth/config";
+import { createVolunteerLink } from "@/lib/fundraisers/volunteer-links";
+import { sendOrderNotification } from "@/lib/notifications/email";
 import { mayMessageGuest } from "@/lib/notifications/guest-limits";
-import { withinLimits } from "@/lib/rate-limit";
+import { clientAddress, hashed, withinLimits } from "@/lib/rate-limit";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -232,6 +236,179 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
         data: { expires: new Date(Date.now() - 1) },
       });
       expect(await withinLimits([[key, 5]])).toBe(true);
+    });
+
+    const nobody = () => `church-${run}-${++count}`;
+    const rowsFor = (key: string) =>
+      raw.verificationToken.count({ where: { identifier: `limit:${key}` } });
+    /** As many rows as a key allows, so that the next use is refused. */
+    const useUp = (key: string, times: number) =>
+      raw.verificationToken.createMany({
+        data: Array.from({ length: times }, () => ({
+          identifier: `limit:${key}`,
+          token: `${run}-${++count}-${Math.random()}`,
+          expires: new Date(Date.now() + 60_000),
+        })),
+      });
+
+    it("does not count a use it refused", async () => {
+      const key = `refused-${run}`;
+      for (let n = 0; n < 3; n++) await withinLimits([[key, 1]]);
+      expect(await rowsFor(key)).toBe(1);
+    });
+
+    it("cleans up only its own rows", async () => {
+      const identifier = `somebody-${run}@example.org`;
+      await raw.verificationToken.create({
+        data: { identifier, token: `sign-in-${run}`, expires: new Date(0) },
+      });
+      await withinLimits([[`sweep-${run}`, 5]]);
+      expect(await raw.verificationToken.count({ where: { identifier } })).toBe(1);
+      await raw.verificationToken.deleteMany({ where: { identifier } });
+    });
+
+    it("counts one phone however it is written", async () => {
+      const phone = `555${String(run).slice(-7)}`;
+      const spelled = [phone, `+1 ${phone}`, `1-${phone}`, `(${phone})`, `+1${phone}`, phone];
+      let yes = 0;
+      for (const way of spelled) {
+        if (await mayMessageGuest(new Headers(), nobody(), { phone: way })) yes++;
+      }
+      expect(yes).toBe(5);
+    });
+
+    it("finds the client behind as many proxies as it is told of", () => {
+      const headers = new Headers({ "x-forwarded-for": "1.1.1.1, 2.2.2.2, 3.3.3.3" });
+      const through = (hops?: string) => {
+        vi.stubEnv("TRUSTED_PROXY_HOPS", hops);
+        const found = clientAddress(headers);
+        vi.unstubAllEnvs();
+        return found;
+      };
+      expect(through(undefined)).toBe("3.3.3.3");
+      expect(through("2")).toBe("2.2.2.2");
+      expect(through("4")).toBeNull();
+      for (const bad of ["", "0", "-2", "many"]) expect(through(bad)).toBe("3.3.3.3");
+    });
+
+    it("counts an IPv6 network as one client", () => {
+      const of = (address: string) => clientAddress(new Headers({ "x-forwarded-for": address }));
+      expect(of("2001:db8:1:2:aaaa::1")).toBe(of("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff"));
+      expect(of("2001:db8:1:2::1")).not.toBe(of("2001:db8:1:3::1"));
+      expect(of("2001:db8::1")).toBe(of("2001:db8:0:0:9::"));
+      expect(of("::ffff:10.1.2.3")).toBe("10.1.2.3");
+      expect(of("::::::::::::")).toBeTruthy();
+    });
+
+    it("does not charge the church for a client or address it already refuses", async () => {
+      const id = nobody();
+      const email = address();
+      await useUp(`to:${hashed(email)}`, 5);
+      const log = vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+      expect(await mayMessageGuest(new Headers(), id, { email })).toBe(false);
+      expect(await rowsFor(`church:${id}`)).toBe(0);
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.stringify(log.mock.calls)).not.toContain(email);
+      log.mockRestore();
+    });
+
+    it("limits the links one client can ask for", async () => {
+      mocks.headers = new Headers({ "x-forwarded-for": `10.9.${run % 250}.7` });
+      const ask = () =>
+        authConfig.callbacks?.signIn?.({
+          user: { email: address() },
+          account: { provider: "resend" },
+          email: { verificationRequest: true },
+        } as never);
+      for (let n = 0; n < 10; n++) expect(await ask()).toBe(true);
+      expect(await ask()).toBe("/auth/sign-in?error=TooManyLinks");
+      mocks.headers = new Headers();
+    });
+
+    const disguised = ["N1 <victim@x.test>", "a@x.test, b@x.test", "victim@x.test>", '"v"@x.test'];
+
+    it.each(disguised)("sends no receipt to %s, but keeps the order", async (email) => {
+      const { orderId } = await order({ email });
+      await settle();
+      await sendOrderNotification(orderId, "CONFIRMED");
+      expect(mocks.send).not.toHaveBeenCalled();
+    });
+
+    it.each(disguised)("counts and sends no sign-in link for %s", async (email) => {
+      const ask = await authConfig.callbacks?.signIn?.({
+        user: { email },
+        account: { provider: "resend" },
+        email: { verificationRequest: true },
+      } as never);
+      expect(ask).toBe("/auth/sign-in?error=BadAddress");
+      expect(await rowsFor(`link:${hashed(email.toLowerCase())}`)).toBe(0);
+    });
+
+    describe("a volunteer's tablet", () => {
+      let token: string;
+      beforeAll(async () => {
+        ({ token } = await createVolunteerLink({
+          churchId: church.churchId,
+          catalogId: church.catalogId,
+          createdById: ownerId,
+        }));
+      });
+
+      const take = async (email: string, from = "10.8.0.1") => {
+        const res = await volunteerOrder(
+          post(
+            `/api/v/${token}/orders`,
+            cart({
+              volunteerName: "Vi",
+              phone: number(),
+              email,
+              clientRequestId: `v-${run}-${++count}`,
+            }),
+            { "x-forwarded-for": from },
+          ),
+          params({ token }),
+        );
+        expect(res.status).toBe(201);
+        await settle();
+      };
+
+      it("is not held to a limit per client", async () => {
+        await useUp(`client:${hashed("10.8.0.1")}`, 60);
+        const email = address();
+        await take(email);
+        expect(sentTo(email)).toHaveLength(1);
+      });
+
+      it("is held to the limit per address", async () => {
+        const email = address();
+        await useUp(`to:${hashed(email)}`, 5);
+        await take(email);
+        expect(sentTo(email)).toEqual([]);
+      });
+
+      it("is held to the church's limit", async () => {
+        await useUp(`church:${church.churchId}`, 300);
+        const email = address();
+        await take(email);
+        await raw.verificationToken.deleteMany({
+          where: { identifier: `limit:church:${church.churchId}` },
+        });
+        expect(sentTo(email)).toEqual([]);
+      });
+    });
+
+    it("shows staff what was typed, and keeps a name given without an email", async () => {
+      const phone = number();
+      await raw.customer.create({
+        data: { churchId: church.churchId, name: "Pat Stored", phone, phoneNormalized: phone },
+      });
+      const email = address();
+      const named = await order({ phone, customerName: "Sam Typed", paymentMethod: "cash" });
+      const written = await order({ phone, email, customerName: "Lee Typed" });
+      mocks.session = await sessionFor(ownerId);
+      const page = async (orderId: string) => JSON.stringify(await OrderPage(params({ orderId })));
+      expect(await page(named.orderId)).toContain('"contactName":"Sam Typed"');
+      expect(await page(written.orderId)).toContain(`"contactEmail":"${email}"`);
     });
 
     it("stores no address or number", async () => {
