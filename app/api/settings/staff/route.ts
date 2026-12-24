@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
-import { LastOwnerError, keepingAnOwner } from "@/lib/team/owners";
+import { OwnerRuleError, keepingAnOwner } from "@/lib/team/owners";
 import { type MembershipStatus, Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -84,9 +84,9 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }
 
-  // The target may have become the only owner since it was read above.
+  // The target may have become an owner since it was read above. No owner is changed here.
   try {
-    const updated = await keepingAnOwner(membership.churchId, membershipId, (tx) =>
+    const updated = await keepingAnOwner(membership.churchId, membershipId, [], (tx) =>
       tx.membership.update({
         where: { id: membershipId, churchId: membership.churchId },
         data: updateData,
@@ -94,7 +94,7 @@ export async function PATCH(req: NextRequest) {
     );
     return NextResponse.json(updated);
   } catch (err) {
-    if (!(err instanceof LastOwnerError)) throw err;
-    return NextResponse.json({ error: err.message }, { status: 422 });
+    if (!(err instanceof OwnerRuleError)) throw err;
+    return NextResponse.json({ error: err.message }, { status: err.status });
   }
 }

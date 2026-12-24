@@ -2,7 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
-import { LastOwnerError, keepingAnOwner } from "@/lib/team/owners";
+import { OwnerRuleError, keepingAnOwner } from "@/lib/team/owners";
 import type { Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -60,7 +60,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Membership not found" }, { status: 404 });
   }
 
-  return keepingAnOwner(membership.churchId, membershipId, (tx) =>
+  return keepingAnOwner(membership.churchId, membershipId, membership.roles, (tx) =>
     tx.membership.update({
       where: { id: membershipId, churchId: membership.churchId },
       data: { roles: body.roles },
@@ -71,13 +71,13 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
         user: { select: { id: true, name: true, email: true, image: true } },
       },
     }),
-  ).then((updated) => NextResponse.json(updated), lastOwnerResponse);
+  ).then((updated) => NextResponse.json(updated), ownerRuleResponse);
 }
 
-/** 422 for the last owner; anything else is a real failure. */
-function lastOwnerResponse(err: unknown): NextResponse {
-  if (!(err instanceof LastOwnerError)) throw err;
-  return NextResponse.json({ error: err.message }, { status: 422 });
+/** A refusal by the owner rules; anything else is a real failure. */
+function ownerRuleResponse(err: unknown): NextResponse {
+  if (!(err instanceof OwnerRuleError)) throw err;
+  return NextResponse.json({ error: err.message }, { status: err.status });
 }
 
 export async function DELETE(_req: NextRequest, context: RouteContext) {
@@ -117,10 +117,10 @@ export async function DELETE(_req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "You cannot remove yourself" }, { status: 422 });
   }
 
-  return keepingAnOwner(membership.churchId, membershipId, (tx) =>
+  return keepingAnOwner(membership.churchId, membershipId, membership.roles, (tx) =>
     tx.membership.update({
       where: { id: membershipId, churchId: membership.churchId },
       data: { status: "REMOVED" },
     }),
-  ).then(() => new NextResponse(null, { status: 204 }), lastOwnerResponse);
+  ).then(() => new NextResponse(null, { status: 204 }), ownerRuleResponse);
 }

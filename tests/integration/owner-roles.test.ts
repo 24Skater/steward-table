@@ -88,6 +88,40 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner role", () => {
     expect(await roles(owner)).toEqual(["OWNER"]);
   });
 
+  it.each([
+    ["demote", (a: string, b: string) => setRoles(a, b, ["STAFF"])],
+    ["remove", removeMember],
+    ["suspend", (a: string, b: string) => settings(a, { membershipId: b, status: "SUSPENDED" })],
+  ])("does not let an admin %s somebody who became an owner meanwhile", async (_how, act) => {
+    await member("OWNER");
+    const admin = await member("ADMIN");
+    const promoted = await member("STAFF");
+    let answer: Promise<Response> | undefined;
+
+    // An owner's change holds the church while the admin's request arrives.
+    await raw.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM churches WHERE id = ${church.churchId} FOR NO KEY UPDATE`;
+        answer = act(admin, promoted);
+        await vi.waitFor(
+          async () => {
+            const waiting = await raw.$queryRaw<unknown[]>`
+              SELECT 1 FROM pg_stat_activity
+              WHERE wait_event_type = 'Lock' AND query LIKE '%FOR NO KEY UPDATE%'`;
+            expect(waiting.length).toBeGreaterThan(0);
+          },
+          { timeout: 10_000, interval: 25 },
+        );
+        await tx.membership.update({ where: { id: promoted }, data: { roles: ["OWNER"] } });
+      },
+      { timeout: 30_000 },
+    );
+
+    expect((await answer)?.status).toBe(403);
+    const after = await raw.membership.findUniqueOrThrow({ where: { id: promoted } });
+    expect([after.roles, after.status]).toEqual([["OWNER"], "ACTIVE"]);
+  });
+
   it("can be given and taken away by an owner", async () => {
     const owner = await member("OWNER");
     const staff = await member("STAFF");
