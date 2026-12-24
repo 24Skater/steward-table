@@ -21,13 +21,14 @@ export async function GET(
     return NextResponse.json({ error: "Church not found" }, { status: 404 });
   }
 
-  const apiKey = await (db.apiKey.findFirst as PrismaBypass)({
-    where: { churchId: church.id, provider: "stripe", deletedAt: null },
-    select: { id: true, encrypted: true },
+  // Without the webhook secret a payment is taken but never reaches the order.
+  const keys = (await (db.apiKey.findMany as PrismaBypass)({
+    where: { churchId: church.id, provider: { in: ["stripe", "stripe_webhook"] }, deletedAt: null },
+    select: { provider: true, encrypted: true },
     _bypassTenancyCheck: true,
-  });
-
-  const stripeEnabled = !!(apiKey?.encrypted && (apiKey.encrypted as Buffer).length > 0);
+  })) as Array<{ provider: string; encrypted: Uint8Array }>;
+  const saved = new Set(keys.filter((k) => k.encrypted.length > 0).map((k) => k.provider));
+  const stripeEnabled = saved.has("stripe") && saved.has("stripe_webhook");
   const settings = church.settings as {
     acceptCash?: boolean;
     acceptZelle?: boolean;
