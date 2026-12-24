@@ -75,7 +75,8 @@ export function Sidebar(props: SidebarProps) {
           <SheetContent
             side="left"
             aria-describedby={undefined}
-            className="flex w-64 flex-col gap-0 overflow-y-auto border-slate-800 bg-slate-900 p-0 text-slate-100"
+            // The last classes give the sheet's close button a target a finger can hit.
+            className="flex w-64 flex-col gap-0 overflow-y-auto border-slate-800 bg-slate-900 p-0 text-slate-100 [&>button]:right-0.5 [&>button]:top-0.5 [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center"
           >
             <SheetTitle className="sr-only">Menu</SheetTitle>
             <SidebarContent {...props} onLeave={() => setOpen(false)} />
@@ -126,6 +127,8 @@ function SidebarContent({ churchName, hosted, onLeave }: SidebarProps & { onLeav
               <li key={href}>
                 <Link
                   href={href}
+                  // The page being on already, no change of path would close the menu.
+                  onClick={onLeave}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors min-h-[44px]",
                     isActive
@@ -156,6 +159,7 @@ function SidebarContent({ churchName, hosted, onLeave }: SidebarProps & { onLeav
             <Link
               key={href}
               href={href}
+              onClick={onLeave}
               className={cn(
                 "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors min-h-[44px]",
                 isActive

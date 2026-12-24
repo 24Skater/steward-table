@@ -99,6 +99,31 @@ test("staff screens fit 320px and the menu works by keyboard", async ({ page }) 
   await expect(page.getByRole("combobox")).toBeFocused();
 });
 
+test("the menu closes on its own page, and its parts fit it", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await signIn(page);
+  await page.goto("/orders");
+  const open = page.getByRole("button", { name: "Open menu" });
+  await open.click();
+  const menu = page.getByRole("dialog");
+
+  const close = await menu.getByRole("button", { name: "Close" }).boundingBox();
+  expect(close?.width).toBeGreaterThanOrEqual(44);
+  expect(close?.height).toBeGreaterThanOrEqual(44);
+
+  await menu.getByRole("button", { name: "Notifications" }).click();
+  const panel = await menu
+    .getByText("Notifications", { exact: true })
+    .locator("xpath=ancestor::div[contains(@class,'absolute')][1]")
+    .boundingBox();
+  const sheet = await menu.boundingBox();
+  expect((panel?.x ?? 0) + (panel?.width ?? 999)).toBeLessThanOrEqual(sheet?.width ?? 0);
+
+  await menu.getByRole("link", { name: "Orders" }).click();
+  await expect(menu).toBeHidden();
+});
+
 test("the sidebar stays put at 1280px", async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1280, height: 800 });
