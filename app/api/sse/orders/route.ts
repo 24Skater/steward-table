@@ -24,7 +24,6 @@ function sseMessage(event: string, data: unknown): string {
 interface NewOrderSummary {
   id: string;
   number: number;
-  customerName: string;
   status: OrderStatus;
   createdAt: string;
 }
@@ -59,9 +58,6 @@ async function fetchOrdersPayload(churchId: string): Promise<OrdersPayload> {
         number: true,
         status: true,
         createdAt: true,
-        customer: {
-          select: { name: true },
-        },
       },
       orderBy: { createdAt: "desc" },
       take: 3,
@@ -78,7 +74,6 @@ async function fetchOrdersPayload(churchId: string): Promise<OrdersPayload> {
     number: o.number,
     status: o.status,
     createdAt: o.createdAt.toISOString(),
-    customerName: o.customer?.name ?? "Guest",
   }));
 
   return { statusCounts, newOrders };

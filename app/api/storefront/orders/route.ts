@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
     deliveryAddress,
     items,
     channel: "ONLINE",
+    headers: req.headers,
   });
 
   if (!result.ok) {

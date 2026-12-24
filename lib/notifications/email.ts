@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { escapeHtml } from "@/lib/html";
+import { contactOf } from "@/lib/orders/order-contact";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
 import { addressFor } from "@/lib/platform/church-host";
 import { Resend } from "resend";
@@ -101,6 +102,7 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
     where: { id: orderId },
     include: {
       customer: { select: { email: true, name: true } },
+      payments: { select: { metadata: true } },
       church: {
         select: {
           id: true,
@@ -117,7 +119,10 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
     _bypassTenancyCheck: true,
   });
 
-  if (!order?.customer?.email) return;
+  if (!order) return;
+  const contact = contactOf(order.payments);
+  const to = contact.contactEmail ?? order.customer?.email;
+  if (!to) return;
 
   // Check church notification preferences before sending
   const tokens = order.church.settings?.brandTokens;
@@ -133,8 +138,8 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
     churchId: order.church.id,
     churchSlug: order.church.slug,
     churchName: order.church.name,
-    customerEmail: order.customer.email,
-    customerName: order.customer.name,
+    customerEmail: to,
+    customerName: contact.contactName ?? order.customer.name,
     orderNumber: order.number,
     fulfillment: order.fulfillment,
     scheduledFor: order.scheduledFor,

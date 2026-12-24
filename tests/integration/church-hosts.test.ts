@@ -1,6 +1,5 @@
 import { GET as catalogRedirect } from "@/app/api/catalog/route";
 import { POST as volunteerLink } from "@/app/api/fundraisers/[catalogId]/volunteer-links/route";
-import { POST as magicLink } from "@/app/api/storefront/[churchSlug]/orders/[orderId]/magic-link/route";
 import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
 import { POST as invite } from "@/app/api/team/invitations/route";
@@ -152,7 +151,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
     ["storefront", (c) => `/${c.slug}`],
     ["menu", (c) => `/${c.slug}/menu`],
     ["order page", (c, s) => `/${c.slug}/order/${ids[`order${s}`]}`],
-    ["guest sign-in", (c) => `/${c.slug}/auth/verify?token=t&phone=1`],
     ["payment settings", (c) => `/api/storefront/${c.slug}/payment-config`],
     ["cancel an order", (_c, s) => `/api/storefront/orders/${ids[`order${s}`]}/cancel`],
     ["volunteer page", (_c, s) => `/v/${ids[`link${s}`]}`],
@@ -339,12 +337,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
     });
     mocks.email.mockClear();
     await sendOrderNotification(ids.orderA, "CONFIRMED");
-    await magicLink(request(hostOf(a), "/x"), params({ churchSlug: a.slug, orderId: ids.orderA }));
     return {
       invitation,
       volunteer: ((await volunteer.json()) as { url: string }).url,
       order: mocks.email.mock.calls[0]?.[0].html as string,
-      text: mocks.sms.mock.calls[0]?.[1] as string,
       catalog: (await catalogRedirect(request(hostOf(a), "/api/catalog"))).headers.get("location"),
     };
   }
@@ -355,7 +351,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
     expect(got.invitation).toContain(`href="${own}/invite/`);
     expect(got.volunteer).toContain(`${own}/v/`);
     expect(got.order).toContain(`href="${own}/${a.slug}/order/${ids.orderA}"`);
-    expect(got.text).toContain(`${own}/${a.slug}/auth/verify?token=`);
     expect(got.catalog).toBe(`${own}/api/catalogs`);
   });
 
@@ -384,7 +379,6 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
       const got = await links();
       expect(got.volunteer).toContain("http://church.test/v/");
       expect(got.order).toContain(`href="http://church.test/${a.slug}/order/`);
-      expect(got.text).toContain(`http://church.test/${a.slug}/auth/verify?token=`);
       expect(got.catalog).toBe("http://church.test/api/catalogs");
     });
   });

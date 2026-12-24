@@ -87,6 +87,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     takenByName: body.volunteerName.trim().slice(0, 100),
     clientRequestId: body.clientRequestId,
     markPaidCash: body.markPaidCash,
+    headers: req.headers,
   });
 
   if (!result.ok) {
