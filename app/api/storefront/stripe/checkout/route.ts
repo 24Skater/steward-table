@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
 import { setOrderPass } from "@/lib/orders/guest-pass";
+import { orderContact } from "@/lib/orders/order-contact";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { checkShopperOrder } from "@/lib/orders/shopper-order";
 import { addressFor, onOwnHost } from "@/lib/platform/church-host";
@@ -144,15 +145,6 @@ export async function POST(req: NextRequest) {
 
     if (existing) {
       customerId = existing.id;
-      const updates: Record<string, unknown> = {};
-      if (smsOptIn) updates.smsOptIn = true;
-      if (emailNormalized) {
-        updates.email = email?.trim();
-        updates.emailNormalized = emailNormalized;
-      }
-      if (Object.keys(updates).length > 0) {
-        await db.customer.update({ where: { id: existing.id }, data: updates });
-      }
     } else {
       const created = await db.customer.create({
         data: {
@@ -210,6 +202,8 @@ export async function POST(req: NextRequest) {
   const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
   const orderTotal = subtotal + deliveryFeeCents + tipAmount;
 
+  const contact = orderContact({ customerName, email, smsOptIn });
+
   // Create a DRAFT order so we have an orderId before redirecting to Stripe
   const scheduledAt = scheduledFor
     ? instantOf(scheduledFor, await churchZone(church.id as string))
@@ -247,6 +241,7 @@ export async function POST(req: NextRequest) {
             status: "PENDING",
             amount: orderTotal,
             currency: church.currency as string,
+            metadata: { ...contact },
           },
         },
       },
@@ -325,7 +320,7 @@ export async function POST(req: NextRequest) {
   // Kept so that canceling the order can close this payment page.
   await db.payment.updateMany({
     where: { orderId },
-    data: { metadata: { checkoutSessionId: session.id } },
+    data: { metadata: { ...contact, checkoutSessionId: session.id } },
   });
 
   const res = NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });

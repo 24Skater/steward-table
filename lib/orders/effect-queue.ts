@@ -62,6 +62,15 @@ export const effectQueue: SideEffectQueue = {
   },
 };
 
+const GUEST_MESSAGES = /^(email\.|sms\.)/;
+
+/** Everything an order does, except message the guest: for a request over a limit. */
+export const quietQueue: SideEffectQueue = {
+  async enqueue(effect: SideEffect): Promise<void> {
+    if (!GUEST_MESSAGES.test(effect.kind)) void dispatch(effect);
+  },
+};
+
 const STATUS_NOTIFICATION_BODY: Partial<Record<string, string>> = {
   CONFIRMED: "Your order has been confirmed.",
   READY: "Your order is ready for pickup!",

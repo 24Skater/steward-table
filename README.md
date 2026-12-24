@@ -287,6 +287,13 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   and order again. Anyone with the checkout page open during the upgrade is asked to
   reload it. If you call the guest order or checkout API yourself, send
   `expectedTotal`: the total in cents, fee and tip included.
+- **Messages are limited.** In an hour: five to one email address or phone number, 300
+  for one church, 60 from one visitor, and five sign-in links to one address. Over
+  that the order is still taken and no message is sent. Behind two or more proxies,
+  set `TRUSTED_PROXY_HOPS`.
+- **Guest orders and customers.** A guest order no longer changes the customer already
+  stored under that phone number. The order page no longer offers to text a sign-in link
+  to the guest's phone. Drivers and viewers no longer have the kitchen screens.
 - **Old invitations.** Invitation emails sent before this version link to a page
   that does not exist. Revoke those invitations on the Team page and invite again.
 
@@ -345,6 +352,7 @@ whether the app works.
 | `PLATFORM_CHURCH_HOST` | no | unset | One hostname per church, e.g. `{slug}-table.example.org`. See [a host for each church](docs/MULTI-TENANCY.md#a-host-for-each-church) |
 | `CRON_SECRET` | for scheduled jobs | — | Bearer token for `/api/cron/no-show-sweep`, which refuses every call without it |
 | `AUTH_TRUST_HOST` | on CI | `true` | Required behind a proxy and on CI runners |
+| `TRUSTED_PROXY_HOPS` | behind two or more proxies | `1` | How many proxies add to `X-Forwarded-For`, so that message limits count the visitor and not a proxy. A CDN in front of Caddy is `2`, and also needs the CDN in Caddy's `trusted_proxies` |
 | `ENCRYPTION_KEY` | for Stripe | — | AES-256-GCM key for stored church API keys |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | no | — | Google sign-in |
 | `RESEND_API_KEY` | no | — | Emailed sign-in links and receipts |

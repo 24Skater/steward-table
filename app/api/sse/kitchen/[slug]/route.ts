@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { buildKitchenOrderWhere, getKitchenCatalogIds } from "@/lib/kitchens/scope";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { transition } from "@/lib/orders/transitions";
+import { can } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
 import type { NextRequest } from "next/server";
 
@@ -102,6 +103,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     return new Response("No active membership", { status: 403 });
   }
   const churchId = membership.churchId;
+  // Reading this stream also starts confirmed orders, and it carries names.
+  const { allowed } = await can("order.kitchen", {
+    userId: session.user.id,
+    churchId,
+    roles: membership.roles,
+  });
+  if (!allowed) return new Response("Forbidden", { status: 403 });
 
   const { slug } = await params;
   const kitchen = await db.kitchen.findFirst({

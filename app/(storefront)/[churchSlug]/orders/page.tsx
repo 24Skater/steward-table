@@ -89,7 +89,7 @@ export default async function OrderHistoryPage({ params }: OrderHistoryPageProps
     );
   }
 
-  // Look up customer by userId (covers both email and phone-based magic-link sessions)
+  // Look up customer by userId
   // Fall back to email lookup for backwards compatibility
   const userId = (session.user as { id?: string }).id;
   const email = session.user.email;

@@ -87,6 +87,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     takenByName: body.volunteerName.trim().slice(0, 100),
     clientRequestId: body.clientRequestId,
     markPaidCash: body.markPaidCash,
+    // Limited by address and church, not by client: one tablet sends its whole queue at once.
+    headers: new Headers(),
   });
 
   if (!result.ok) {

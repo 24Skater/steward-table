@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
+import { contactOf } from "@/lib/orders/order-contact";
 import type { SideEffect } from "@/lib/orders/transitions";
 import { sendSms, smsOrderConfirmation, smsOrderReady, smsOutForDelivery } from "@/lib/sms";
+import type { Prisma } from "@prisma/client";
 
 export interface OrderWithCustomer {
   id: string;
@@ -8,6 +10,7 @@ export interface OrderWithCustomer {
   fulfillment: string;
   churchId: string;
   church: { name: string };
+  payments?: { metadata: Prisma.JsonValue }[];
   customer: {
     phone: string | null;
     smsOptIn: boolean;
@@ -23,6 +26,7 @@ async function fetchOrderWithCustomer(orderId: string): Promise<OrderWithCustome
       fulfillment: true,
       churchId: true,
       church: { select: { name: true } },
+      payments: { select: { metadata: true } },
       customer: { select: { phone: true, smsOptIn: true } },
     },
     // @ts-expect-error — bypass tenancy for notification reads
@@ -41,7 +45,7 @@ export async function handleSmsEffect(
 
   // Skip if the customer has no phone or has not opted in
   if (!customer.phone) return;
-  if (!customer.smsOptIn) return;
+  if (!customer.smsOptIn && !contactOf(resolved.payments).smsOptIn) return;
 
   let body: string;
 

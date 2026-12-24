@@ -1,5 +1,6 @@
 import SignInPage from "@/app/auth/sign-in/page";
 import { signIn } from "@/lib/auth";
+import { hashed } from "@/lib/rate-limit";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,8 +56,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the emailed sign-in link", () => {
     await raw.verificationToken.deleteMany({ where: { identifier: email } });
     await cleanUp();
   });
-  beforeEach(() => {
+  beforeEach(async () => {
     sent.length = 0;
+    // One address throughout, and only so many links an hour.
+    await raw.verificationToken.deleteMany({
+      where: { identifier: `limit:link:${hashed(email)}` },
+    });
     vi.stubEnv("PLATFORM_CHURCH_HOST", "{slug}-table.example.test");
     vi.stubEnv("NEXTAUTH_URL", "");
   });
@@ -81,6 +86,15 @@ describe.skipIf(!process.env.DATABASE_URL)("the emailed sign-in link", () => {
     const links = await ask(headers);
     expect(links).toHaveLength(1);
     expect(links[0]).toMatch(new RegExp(`^https://${host}/auth/callback/resend\\?`));
+  });
+
+  it("sends one address no more than five an hour, and says why", async () => {
+    for (let n = 0; n < 5; n++) await ask({});
+    sent.length = 0;
+    await expect(signIn("resend", { email, redirectTo: "/orders" })).rejects.toThrow(
+      /\/auth\/sign-in\?error=TooManyLinks$/,
+    );
+    expect(sent).toEqual([]);
   });
 
   it.each([

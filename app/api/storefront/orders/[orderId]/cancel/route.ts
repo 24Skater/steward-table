@@ -1,9 +1,12 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { effectQueue } from "@/lib/orders/effect-queue";
+import { mayMessageGuest } from "@/lib/notifications/guest-limits";
+import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
 import { mayActOnOrder, orderPassName } from "@/lib/orders/guest-pass";
+import { contactOf } from "@/lib/orders/order-contact";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { closePaymentPage } from "@/lib/payments/close-payment-page";
+import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
 // Per STATE_MACHINE §8: customers can only self-cancel DRAFT or SUBMITTED orders
@@ -24,7 +27,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
       churchId: true,
       status: true,
       createdAt: true,
-      customer: { select: { userId: true } },
+      customer: { select: { userId: true, email: true, phone: true } },
+      payments: { select: { metadata: true } },
     },
     _bypassTenancyCheck: true,
   })) as {
@@ -32,7 +36,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
     churchId: string;
     status: string;
     createdAt: Date;
-    customer: { userId: string | null };
+    customer: { userId: string | null; email: string | null; phone: string | null };
+    payments: { metadata: Prisma.JsonValue }[];
   } | null;
 
   if (!order) {
@@ -77,10 +82,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
     return NextResponse.json({ error: "The cancellation window has passed" }, { status: 410 });
   }
 
+  // A cancel sends mail too, so it is limited like the order that preceded it.
+  const loud = await mayMessageGuest(req.headers, order.churchId, {
+    email: contactOf(order.payments).contactEmail ?? order.customer.email,
+    phone: order.customer.phone,
+  });
   try {
     await transition(orderId, "CANCELED", {
       reason: "Customer canceled within self-cancel window",
-      queue: effectQueue,
+      queue: loud ? effectQueue : quietQueue,
       onlyFrom: CANCELABLE_STATUSES,
     });
   } catch (err) {

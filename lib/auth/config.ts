@@ -2,6 +2,8 @@ import { db } from "@/lib/db";
 import { sendWelcomeEmail } from "@/lib/notifications/email";
 import { defaultSenderAddress } from "@/lib/platform-domain";
 import { churchHostsOn, slugFromHost } from "@/lib/platform/church-host";
+import { clientAddress, hashed, withinLimits } from "@/lib/rate-limit";
+import { isEmail } from "@/lib/validation/email";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import type { NextAuthConfig } from "next-auth";
@@ -62,6 +64,16 @@ const credentialsProvider = Credentials({
     return user;
   },
 });
+
+/** Five links an hour to one address, and ten asked for by one client. */
+async function mayEmailLink(to: string): Promise<boolean> {
+  const { headers } = await import("next/headers");
+  const client = clientAddress(await headers());
+  return withinLimits([
+    [`link:${hashed(to.toLowerCase())}`, 5],
+    ...(client ? [[`linker:${hashed(client)}`, 10] as [string, number]] : []),
+  ]);
+}
 
 /**
  * The providers this deployment offers.
@@ -159,8 +171,15 @@ export const authConfig: NextAuthConfig = {
         },
       };
     },
-    async signIn({ account, profile, user }) {
+    async signIn({ account, profile, user, email }) {
       if (!user?.email) return false;
+
+      // Anybody can ask for a link to be emailed to anybody.
+      if (email?.verificationRequest) {
+        // Refused before counting: respelling an address would dodge its limit.
+        if (!isEmail(user.email)) return "/auth/sign-in?error=BadAddress";
+        if (!(await mayEmailLink(user.email))) return "/auth/sign-in?error=TooManyLinks";
+      }
 
       // Single sign-on is the one path that can land on an account which
       // already exists, by matching an address. Everything downstream of that

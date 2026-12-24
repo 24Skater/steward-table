@@ -1,4 +1,3 @@
-import VerifyPage from "@/app/(storefront)/[churchSlug]/auth/verify/page";
 import SignInPage from "@/app/auth/sign-in/page";
 import { authConfig } from "@/lib/auth/config";
 import { safePath } from "@/lib/auth/safe-path";
@@ -6,12 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ redirect: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { id: "u" } }) }));
-vi.mock("@/lib/auth/create-phone-session", () => ({
-  verifyMagicLinkToken: async () => true,
-  findOrCreateUserByPhone: async () => "phone-user",
-  createDatabaseSession: async () => "session",
-}));
-vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => {} }) }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
 const ELSEWHERE = [
@@ -70,20 +63,5 @@ describe("where somebody may be sent after signing in", () => {
     mocks.redirect.mockClear();
     await SignInPage({ searchParams: Promise.resolve({ callbackUrl }) });
     expect(mocks.redirect).toHaveBeenNthCalledWith(1, to);
-  });
-
-  const verify = (searchParams: { token?: string; phone?: string; next: string }) =>
-    VerifyPage({
-      params: Promise.resolve({ churchSlug: "grace" }),
-      searchParams: Promise.resolve(searchParams),
-    });
-
-  it("goes nowhere else from the phone-link page", async () => {
-    mocks.redirect.mockClear();
-    await verify({ token: "t", phone: "1", next: "//evil.test" });
-    expect(mocks.redirect).toHaveBeenCalledWith("/");
-
-    const page = await verify({ next: "javascript:alert(1)" });
-    expect((page as { props: { backUrl: string } }).props.backUrl).toBe("/");
   });
 });

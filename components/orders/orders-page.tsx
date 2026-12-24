@@ -29,7 +29,6 @@ interface OrdersSsePayload {
   newOrders: Array<{
     id: string;
     number: number;
-    customerName: string;
     status: OrderStatus;
     createdAt: string;
   }>;

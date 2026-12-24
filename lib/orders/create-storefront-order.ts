@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
-import { effectQueue } from "@/lib/orders/effect-queue";
+import { mayMessageGuest } from "@/lib/notifications/guest-limits";
+import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
+import { orderContact } from "@/lib/orders/order-contact";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { priceLines } from "@/lib/orders/price-lines";
 import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
@@ -55,6 +57,8 @@ export interface CreateOrderParams {
   takenByName?: string | null;
   clientRequestId?: string | null;
   markPaidCash?: boolean;
+  /** Given by callers the public can reach, whose messages are limited. */
+  headers?: Headers;
 }
 
 export type CreateOrderResult =
@@ -175,6 +179,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
             status: params.markPaidCash ? "CAPTURED" : "PENDING",
             amount: orderTotal,
             currency: params.currency,
+            metadata: { ...orderContact(params) },
           },
         },
       },
@@ -227,10 +232,11 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   }
 
   // 10. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
+  const quiet = params.headers && !(await mayMessageGuest(params.headers, params.churchId, params));
   try {
     await transition(order.id, "SUBMITTED", {
       actorId: params.takenById ?? undefined,
-      queue: effectQueue,
+      queue: quiet ? quietQueue : effectQueue,
     });
   } catch (err) {
     // Staff canceled it in the moment since it was saved; the order page says so.
@@ -261,8 +267,8 @@ async function checkedLines(params: CreateOrderParams) {
 
 /**
  * Guest customer find-or-create with dedup:
- * phone-normalized first (with smsOptIn/email backfill), then email, then anonymous.
- * Ported verbatim from the original storefront orders route.
+ * phone-normalized first, then email, then anonymous. A match is used as it is:
+ * see order-contact.ts.
  */
 async function findOrCreateCustomer(
   churchId: string,
@@ -277,18 +283,7 @@ async function findOrCreateCustomer(
       select: { id: true },
     });
 
-    if (existing) {
-      const updates: Record<string, unknown> = {};
-      if (params.smsOptIn) updates.smsOptIn = true;
-      if (emailNormalized) {
-        updates.email = params.email?.trim();
-        updates.emailNormalized = emailNormalized;
-      }
-      if (Object.keys(updates).length > 0) {
-        await db.customer.update({ where: { id: existing.id }, data: updates });
-      }
-      return existing.id;
-    }
+    if (existing) return existing.id;
 
     const created = await db.customer.create({
       data: {
