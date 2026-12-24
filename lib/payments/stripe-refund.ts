@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { sendOrderNotification } from "@/lib/notifications/email";
+import { recordFailedRefund } from "@/lib/payments/failed-refund";
 import { getStripeForChurch } from "@/lib/stripe/client";
 import type Stripe from "stripe";
 
@@ -56,6 +57,10 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
   if (!stripe) throw new Error("Stripe is not configured for this church");
 
   const refund = await refundAtStripe(stripe, payment.id, payment.externalId);
+  if (refund?.status === "failed" || refund?.status === "canceled") {
+    await recordFailedRefund(orderId, { id: refund.id, amount: refund.amount });
+    return;
+  }
   const unrecorded = payment.amount - order.refunds.reduce((sum, r) => sum + r.amount, 0);
   const recorded = await db.$transaction(async (tx) => {
     const { count } = await tx.payment.updateMany({
