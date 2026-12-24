@@ -207,6 +207,26 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
   This stays true after the upgrade: canceling an order refunds everything Stripe still
   holds for it, even if you refunded part of it in Stripe and meant to keep the rest.
+- **Orders marked refunded whose money never went.** In earlier versions, "Issue
+  refund" after a partial refund marked the order refunded without telling Stripe.
+  Find them:
+
+  ```sql
+  SELECT c.slug, o.number, o."createdAt", p.amount
+  FROM orders o
+  JOIN payments p ON p."orderId" = o.id
+  JOIN churches c ON c.id = o."churchId"
+  WHERE o.status = 'REFUNDED' AND p.status = 'PARTIALLY_REFUNDED';
+  ```
+
+  Check each in Stripe. If the rest is still owed, open the order and choose **Issue
+  refund**.
+- **Staff refund limit.** It now counts everything refunded on one order, not each
+  refund, and it also covers marking an order refunded, one at a time or in bulk.
+  Marking an order refunded sends the money back first and fails if Stripe refuses.
+  Staff can no longer cancel in bulk what they cannot cancel one at a time.
+- **A refund Stripe never answered** shows on the order with **Try the refund again**.
+  The no-show sweep also tries it for 7 days. A refund cannot be sent twice this way.
 - **If you changed your Stripe account,** payments taken before the change can only be
   refunded in the old account. The app cannot do it.
 - **Check who your owners are.** Administrators could give anyone, themselves included,

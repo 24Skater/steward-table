@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { settleRefund } from "@/lib/payments/staff-refund";
 import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 
 // Stripe repeats its first answer for a key, errors included, for a day or more.
@@ -7,7 +8,10 @@ const RETRY_DAYS = 7;
 const SETTLE_MS = 5 * 60 * 1000;
 const PER_RUN = 25;
 
-/** Tries again the refunds of recently canceled orders that still hold the customer's money. */
+/**
+ * Tries again the refunds of recently canceled orders that still hold the customer's money,
+ * and finishes staff refunds that a crash or a silent Stripe left unconfirmed.
+ */
 export async function retryRefunds(): Promise<{ refunded: number; refundsFailed: number }> {
   const now = Date.now();
   const owed = (await (db.order.findMany as PrismaBypass)({
@@ -50,6 +54,27 @@ export async function retryRefunds(): Promise<{ refunded: number; refundsFailed:
     } catch (err) {
       refundsFailed++;
       console.error("[no-show-sweep] refund failed", { orderId: id, err });
+    }
+  }
+  const pending = await db.refund.findMany({
+    where: {
+      status: "PENDING",
+      createdAt: {
+        gte: new Date(now - RETRY_DAYS * 24 * 60 * 60 * 1000),
+        lt: new Date(now - SETTLE_MS),
+      },
+    },
+    select: { id: true },
+    take: PER_RUN,
+  });
+  for (const { id } of pending) {
+    try {
+      const outcome = await settleRefund(id);
+      if (outcome.ok) refunded++;
+      else refundsFailed++;
+    } catch (err) {
+      refundsFailed++;
+      console.error("[no-show-sweep] refund failed", { refundId: id, err });
     }
   }
   return { refunded, refundsFailed };

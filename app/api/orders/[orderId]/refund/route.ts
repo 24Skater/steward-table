@@ -1,176 +1,80 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { effectQueue } from "@/lib/orders/effect-queue";
-import { transition } from "@/lib/orders/transitions";
+import { refundOrder, settleRefund, staffLimit } from "@/lib/payments/staff-refund";
 import { can } from "@/lib/rbac/can";
-import { getStripeForChurch } from "@/lib/stripe/client";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface RefundBody {
   reason?: string;
   refundAll?: boolean;
   amountCents?: number;
+  expectedRefundedCents?: number;
+  retryRefundId?: string;
 }
+
+const error = (message: string, status: number) =>
+  NextResponse.json({ error: message }, { status });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {
   const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
-  }
+  if (!session?.user?.id) return error("Unauthenticated", 401);
 
   const activeMembership = session.user.memberships?.find((m) => m.status === "ACTIVE");
-  if (!activeMembership) {
-    return NextResponse.json({ error: "No active membership" }, { status: 403 });
-  }
+  if (!activeMembership) return error("No active membership", 403);
 
-  const { churchId } = activeMembership;
+  const { churchId, roles } = activeMembership;
   const { orderId } = await params;
 
-  const canResult = await can("order.refund", {
-    userId: session.user.id,
-    churchId,
-    roles: activeMembership.roles,
-  });
-  if (!canResult.allowed) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const canResult = await can("order.refund", { userId: session.user.id, churchId, roles });
+  if (!canResult.allowed) return error("Forbidden", 403);
 
   const body: unknown = await req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-  }
+  if (!body || typeof body !== "object") return error("Invalid request body", 400);
+  const { reason, refundAll, amountCents, expectedRefundedCents, retryRefundId } =
+    body as RefundBody;
 
-  const { reason, refundAll, amountCents } = body as RefundBody;
-
-  // Fetch the order with its payments, scoped to this church
   const order = (await (db.order.findFirst as PrismaBypass)({
     where: { id: orderId, churchId },
-    include: {
-      payments: {
-        where: { status: "CAPTURED" },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-    _bypassTenancyCheck: true,
+    select: { status: true, refunds: { select: { id: true, amount: true, status: true } } },
   })) as {
-    id: string;
-    churchId: string;
     status: string;
-    total: number;
-    payments: Array<{
-      id: string;
-      method: string;
-      status: string;
-      amount: number;
-      externalId: string | null;
-    }>;
+    refunds: Array<{ id: string; amount: number; status: string }>;
   } | null;
+  if (!order) return error("Order not found", 404);
 
-  if (!order) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  }
-
-  if (order.status !== "COMPLETED") {
-    return NextResponse.json({ error: "Only COMPLETED orders can be refunded" }, { status: 422 });
-  }
-
-  // Determine refund amount
-  const capturedPayment = order.payments[0] ?? null;
-  const totalCaptured = capturedPayment?.amount ?? order.total;
-  const resolvedAmount = refundAll ? totalCaptured : (amountCents ?? totalCaptured);
-
-  if (resolvedAmount <= 0) {
-    return NextResponse.json({ error: "Refund amount must be positive" }, { status: 400 });
-  }
-  if (resolvedAmount > totalCaptured) {
-    return NextResponse.json({ error: "Refund amount exceeds captured payment" }, { status: 422 });
-  }
-
-  // Enforce STAFF refund cap — ADMIN/OWNER are exempt
-  const isAdminOrOwner = activeMembership.roles.some((r) => r === "ADMIN" || r === "OWNER");
-  if (!isAdminOrOwner) {
-    const settings = await (db.churchSettings.findUnique as PrismaBypass)({
-      where: { churchId },
-      select: { staffRefundCapCents: true },
-      _bypassTenancyCheck: true,
+  let outcome: Awaited<ReturnType<typeof refundOrder>>;
+  if (retryRefundId !== undefined) {
+    if (!order.refunds.some((r) => r.id === retryRefundId)) return error("Refund not found", 404);
+    // The refund being retried is already among these.
+    const total = order.refunds
+      .filter((r) => r.status !== "FAILED")
+      .reduce((sum, r) => sum + r.amount, 0);
+    const overLimit = await staffLimit({ roles, churchId }, total);
+    if (overLimit) return error(overLimit, 403);
+    outcome = await settleRefund(retryRefundId);
+  } else {
+    // REFUNDED too: an order can be marked so while some of its money is still here.
+    if (order.status !== "COMPLETED" && order.status !== "REFUNDED") {
+      return error("Only COMPLETED orders can be refunded", 422);
+    }
+    if (!Number.isInteger(expectedRefundedCents)) {
+      return error("Reload the page and try again.", 400);
+    }
+    if (!refundAll && !(Number.isInteger(amountCents) && (amountCents as number) > 0)) {
+      return error("Refund amount must be positive", 400);
+    }
+    outcome = await refundOrder({
+      orderId,
+      churchId,
+      roles,
+      actorId: session.user.id,
+      reason: reason || "Refund",
+      amountCents: refundAll ? undefined : amountCents,
+      expectedRefundedCents,
+      recordUnpaid: true,
     });
-    const cap: number = settings?.staffRefundCapCents ?? 5000;
-    if (cap > 0 && resolvedAmount > cap) {
-      return NextResponse.json(
-        {
-          error: `Staff refunds are limited to $${(cap / 100).toFixed(2)}. Contact an admin for larger refunds.`,
-        },
-        { status: 403 },
-      );
-    }
   }
 
-  const isStripePayment =
-    capturedPayment?.method === "STRIPE_CARD" || capturedPayment?.method === "STRIPE_OTHER";
-
-  let stripeRefundId: string | undefined;
-
-  if (isStripePayment && capturedPayment?.externalId) {
-    const stripe = await getStripeForChurch(churchId);
-    if (!stripe) {
-      return NextResponse.json(
-        { error: "Stripe is not configured for this church" },
-        { status: 422 },
-      );
-    }
-
-    try {
-      const stripeRefund = await stripe.refunds.create({
-        payment_intent: capturedPayment.externalId,
-        amount: resolvedAmount,
-      });
-      stripeRefundId = stripeRefund.id;
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Stripe refund failed";
-      return NextResponse.json({ error: message }, { status: 502 });
-    }
-  }
-
-  const isPartial = resolvedAmount < totalCaptured;
-
-  // Persist refund record + update payment status in a transaction
-  const refund = await db.$transaction(async (tx) => {
-    const created = await tx.refund.create({
-      data: {
-        orderId,
-        paymentId: capturedPayment?.id ?? null,
-        amount: resolvedAmount,
-        reason: reason ?? "Refund",
-        status: "COMPLETED",
-        actorId: session.user.id,
-        externalId: stripeRefundId ?? null,
-      },
-    });
-
-    if (capturedPayment) {
-      await tx.payment.update({
-        where: { id: capturedPayment.id },
-        data: {
-          status: isPartial ? "PARTIALLY_REFUNDED" : "REFUNDED",
-        },
-      });
-    }
-
-    return created;
-  });
-
-  // Transition order status to REFUNDED for full refunds only
-  if (!isPartial) {
-    try {
-      await transition(orderId, "REFUNDED", {
-        actorId: session.user.id,
-        reason: reason ?? "Refund issued",
-        queue: effectQueue,
-      });
-    } catch {
-      // Transition failure is non-fatal at this point — refund has already been recorded
-    }
-  }
-
-  return NextResponse.json({ success: true, refundId: refund.id });
+  if (!outcome.ok) return error(outcome.error, outcome.status);
+  return NextResponse.json({ success: true, refundId: outcome.refundId });
 }

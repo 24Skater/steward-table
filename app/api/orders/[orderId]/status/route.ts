@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { closePaymentPage } from "@/lib/payments/close-payment-page";
+import { refundBeforeMarking } from "@/lib/payments/refund-before-marking";
 import { membershipFor } from "@/lib/platform/church-access";
-import { can } from "@/lib/rbac/can";
+import { can, statusAction } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -34,8 +35,8 @@ async function handleStatusChange(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  // Use the correct RBAC action: order.cancel has different conditions than order.update
-  const action = targetStatus === "CANCELED" ? "order.cancel" : "order.update";
+  // Canceling and refunding have their own rules, stricter than other changes.
+  const action = statusAction(targetStatus);
   const result = await can(action, {
     userId: session.user.id,
     churchId: order.churchId,
@@ -48,6 +49,19 @@ async function handleStatusChange(
   }
 
   try {
+    if (targetStatus === "REFUNDED") {
+      const refunded = await refundBeforeMarking({
+        orderId,
+        churchId: order.churchId,
+        from: order.status,
+        actorId: session.user.id,
+        roles: membership.roles,
+      });
+      if (!refunded.ok) {
+        return NextResponse.json({ error: refunded.error }, { status: refunded.status });
+      }
+    }
+
     await transition(orderId, targetStatus as OrderStatus, {
       actorId: session.user.id,
       queue: effectQueue,
