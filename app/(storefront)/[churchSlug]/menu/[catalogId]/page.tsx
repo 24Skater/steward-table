@@ -2,6 +2,7 @@ import { MenuPage } from "@/components/storefront/menu-page";
 import type { MenuItemData } from "@/components/storefront/menu-page";
 import { db } from "@/lib/db";
 import { translate } from "@/lib/i18n/translate";
+import { takingOrders } from "@/lib/orders/sale-window";
 import { notFound } from "next/navigation";
 
 interface CatalogPageProps {
@@ -28,7 +29,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
   }
 
   const catalog = await db.catalog.findFirst({
-    where: { id: catalogId, churchId: church.id, status: "OPEN" },
+    where: { id: catalogId, churchId: church.id, ...takingOrders() },
     select: {
       id: true,
       name: true,
@@ -43,6 +44,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
           item: {
             select: {
               id: true,
+              status: true,
               name: true,
               description: true,
               defaultPrice: true,
@@ -117,6 +119,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
     maxQuantityPerOrder: number | null;
     item: {
       id: string;
+      status: string;
       name: string;
       translations: unknown;
       description: string | null;
@@ -138,7 +141,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
     price: ci.priceOverride ?? ci.item.defaultPrice,
     category: ci.item.station ?? null,
     imageUrl: ci.item.imageUrl ?? null,
-    isAvailable: ci.isAvailable ?? true,
+    isAvailable: (ci.isAvailable ?? true) && ci.item.status === "ACTIVE",
     maxQuantityPerOrder: ci.maxQuantityPerOrder ?? null,
     modifierGroups: ci.item.modifierGroups.map((img) => ({
       id: img.group.id,

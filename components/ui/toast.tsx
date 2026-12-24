@@ -7,10 +7,12 @@ import { createContext, useCallback, useContext, useState } from "react";
 interface ToastItem {
   id: string;
   message: string;
+  duration?: number;
 }
 
 interface ToastContextValue {
-  toast: (message: string) => void;
+  /** `duration` in ms; Infinity stays until dismissed. */
+  toast: (message: string, duration?: number) => void;
 }
 
 const ToastContext = createContext<ToastContextValue>({ toast: () => {} });
@@ -22,9 +24,9 @@ export function useToast() {
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
 
-  const toast = useCallback((message: string) => {
+  const toast = useCallback((message: string, duration?: number) => {
     const id = crypto.randomUUID();
-    setItems((prev) => [...prev, { id, message }]);
+    setItems((prev) => [...prev, { id, message, duration }]);
   }, []);
 
   function dismiss(id: string) {
@@ -39,6 +41,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <ToastPrimitive.Root
             key={item.id}
             open={true}
+            duration={item.duration}
             onOpenChange={(open) => !open && dismiss(item.id)}
             className="flex items-center justify-between gap-3 rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-lg"
           >

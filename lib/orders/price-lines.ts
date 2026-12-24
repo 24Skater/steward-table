@@ -5,6 +5,7 @@
 
 import { db } from "@/lib/db";
 import { translate } from "@/lib/i18n/translate";
+import { itemRefusal, maxRefusal } from "@/lib/orders/item-rules";
 
 export interface RequestedLine {
   itemId: string;
@@ -41,17 +42,27 @@ function findEntry(churchId: string, line: RequestedLine, openOnly: boolean) {
     },
     select: {
       priceOverride: true,
+      isAvailable: true,
+      maxQuantityPerOrder: true,
+      catalog: { select: { opensAt: true, closesAt: true } },
       item: {
         select: {
+          status: true,
           name: true,
           translations: true,
           defaultPrice: true,
           modifierGroups: {
             where: { deletedAt: null, group: { churchId, deletedAt: null } },
             select: {
+              overrideIsRequired: true,
+              overrideMin: true,
+              overrideMax: true,
               group: {
                 select: {
                   name: true,
+                  defaultIsRequired: true,
+                  defaultMinSelections: true,
+                  defaultMaxSelections: true,
                   options: {
                     where: { deletedAt: null },
                     select: { id: true, name: true, priceDelta: true },
@@ -67,7 +78,7 @@ function findEntry(churchId: string, line: RequestedLine, openOnly: boolean) {
 }
 
 /** The options chosen, or null when one is not on the item or is chosen twice. */
-function chosenOptions(entry: MenuEntry, line: RequestedLine): PricedLine["modifiers"] | null {
+function chosenOptions(entry: MenuEntry, line: RequestedLine) {
   const offered = entry.item.modifierGroups.flatMap(({ group }) =>
     group.options.map((option) => ({ ...option, groupName: group.name })),
   );
@@ -90,14 +101,10 @@ function chosenOptions(entry: MenuEntry, line: RequestedLine): PricedLine["modif
       priceDelta: option.priceDelta,
     });
   }
-  return chosen;
+  return { modifiers: chosen, taken };
 }
 
-async function priceLine(
-  churchId: string,
-  line: RequestedLine,
-  openOnly: boolean,
-): Promise<PricedLine | null> {
+async function priceLine(churchId: string, line: RequestedLine, { openOnly, shopper }: Options) {
   const valid =
     typeof line?.itemId === "string" &&
     typeof line.catalogId === "string" &&
@@ -108,8 +115,9 @@ async function priceLine(
 
   const entry = await findEntry(churchId, line, openOnly);
   if (!entry) return null;
-  const modifiers = chosenOptions(entry, line);
-  if (!modifiers) return null;
+  const choices = chosenOptions(entry, line);
+  if (!choices) return null;
+  const { modifiers, taken } = choices;
 
   const { name, translations, defaultPrice } = entry.item;
   const unitPrice = Math.max(
@@ -118,28 +126,43 @@ async function priceLine(
   );
   // The storefront may have shown the Spanish name; anything else is not this item's.
   const shown = [name, translate(name, translations, "ES")];
+  const itemName = line.itemName && shown.includes(line.itemName) ? line.itemName : name;
   return {
-    itemId: line.itemId,
-    itemName: line.itemName && shown.includes(line.itemName) ? line.itemName : name,
-    quantity: line.quantity,
-    unitPrice,
-    total: unitPrice * line.quantity,
-    modifiers,
+    priced: {
+      itemId: line.itemId,
+      itemName,
+      quantity: line.quantity,
+      unitPrice,
+      total: unitPrice * line.quantity,
+      modifiers,
+    },
+    max: entry.maxQuantityPerOrder,
+    refusal: shopper ? itemRefusal(entry, itemName, taken) : null,
   };
 }
 
+interface Options {
+  openOnly: boolean;
+  shopper?: boolean;
+}
+
 /**
- * Every line priced, or the message naming a line that is not on this church's menu.
- * `openOnly` limits the public to catalogs that are taking orders.
+ * Every line priced, or the message naming a line that cannot be ordered.
+ * `openOnly` limits the public to catalogs that are taking orders; `shopper` also
+ * holds them to sold out, limits, required choices and the catalog's dates.
  */
 export async function priceLines(
   churchId: string,
   lines: RequestedLine[],
-  { openOnly }: { openOnly: boolean },
+  options: Options,
 ): Promise<PricedLine[] | { error: string }> {
-  const priced = await Promise.all(lines.map((line) => priceLine(churchId, line, openOnly)));
-  const missing = priced.indexOf(null);
-  return missing === -1
-    ? (priced as PricedLine[])
-    : { error: unavailable(lines[missing] as RequestedLine) };
+  const results = await Promise.all(lines.map((line) => priceLine(churchId, line, options)));
+  const found = results.filter((result) => result !== null);
+  if (found.length < results.length) {
+    return { error: unavailable(lines[results.indexOf(null)] as RequestedLine) };
+  }
+  const refusal =
+    found.find((result) => result.refusal)?.refusal ??
+    (options.shopper ? maxRefusal(found.map((r) => ({ ...r.priced, max: r.max }))) : null);
+  return refusal ? { error: refusal } : found.map((result) => result.priced);
 }

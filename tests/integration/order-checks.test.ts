@@ -62,6 +62,7 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
     churchSlug: mine.slug,
     customerName: "Guest",
     items,
+    expectedTotal: 2400,
     ...over,
   });
 
@@ -91,7 +92,19 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
     const res = await guestOrder(
       post(
         "/api/storefront/orders",
-        cart([line()], { fulfillment: "DELIVERY", zoneId: mine.zoneId, tip: 50 }),
+        cart([line()], {
+          fulfillment: "DELIVERY",
+          zoneId: mine.zoneId,
+          deliveryAddress: {
+            line1: "1 St",
+            city: "T",
+            region: "R",
+            postalCode: "00000",
+            country: "US",
+          },
+          tip: 50,
+          expectedTotal: 2750,
+        }),
       ),
     );
 
@@ -106,7 +119,9 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
     const res = await guestOrder(
       post(
         "/api/storefront/orders",
-        cart([line({ itemName: "Plato" }), line({ itemName: "Banquet", modifiers: [] })]),
+        cart([line({ itemName: "Plato" }), line({ itemName: "Banquet", modifiers: [] })], {
+          expectedTotal: 4400,
+        }),
       ),
     );
 
@@ -157,13 +172,14 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
           fulfillment: "DELIVERY",
           zoneId: theirs.zoneId,
           deliveryAddress: address,
+          expectedTotal: 2700,
         }),
       ),
     );
 
     const order = await orderRow((await res.json()).orderId);
-    expect(order.deliveryInfo?.zoneId).toBeNull();
-    expect(order.total).toBe(2400);
+    expect(order.deliveryInfo?.zoneId).toBe(mine.zoneId);
+    expect(order.total).toBe(2700);
   });
 
   it("charges the card what the database says", async () => {
@@ -228,6 +244,7 @@ describe.skipIf(!process.env.DATABASE_URL)("orders and catalog items", () => {
         churchSlug: church.slug,
         customerName: "Guest",
         items: [line({ itemId: church.itemId, catalogId: church.catalogId })],
+        expectedTotal: 1800,
       }),
     );
 

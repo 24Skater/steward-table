@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { fulfillmentOffered } from "@/lib/orders/fulfillment";
 import { type NextRequest, NextResponse } from "next/server";
 
 export async function GET(
@@ -35,18 +36,15 @@ export async function GET(
     brandTokens?: unknown;
   } | null;
 
-  const tokens =
-    settings?.brandTokens && typeof settings.brandTokens === "object"
-      ? (settings.brandTokens as Record<string, unknown>)
-      : {};
+  const offered = fulfillmentOffered(settings?.brandTokens);
 
   return NextResponse.json({
     stripeEnabled,
     acceptCash: settings?.acceptCash ?? true,
     acceptZelle: settings?.acceptZelle ?? true,
-    pickupEnabled: typeof tokens.pickupEnabled === "boolean" ? tokens.pickupEnabled : true,
-    deliveryEnabled: typeof tokens.deliveryEnabled === "boolean" ? tokens.deliveryEnabled : false,
-    dineInEnabled: typeof tokens.dineInEnabled === "boolean" ? tokens.dineInEnabled : false,
+    pickupEnabled: offered.PICKUP,
+    deliveryEnabled: offered.DELIVERY,
+    dineInEnabled: offered.DINE_IN,
     churchName: (church as { name: string }).name,
   });
 }

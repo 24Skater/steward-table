@@ -168,6 +168,12 @@ export function CartShell({ churchSlug }: CartShellProps) {
             </div>
           ) : (
             <>
+              {items.some((item) => item.catalogId !== items[0]?.catalogId) && (
+                <output className="mx-5 mb-1 block rounded-lg bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+                  {s.mixedSales}
+                </output>
+              )}
+
               <ul className="divide-y divide-slate-100 px-5">
                 {items.map((item) => {
                   const canEdit = !!item.modifierGroupDefs?.length;
@@ -190,6 +196,11 @@ export function CartShell({ churchSlug }: CartShellProps) {
                         >
                           <div className="flex items-center gap-1.5">
                             <p className="truncate font-medium text-slate-800">{item.itemName}</p>
+                            {item.catalogId !== items[0]?.catalogId && (
+                              <span className="shrink-0 text-xs font-medium text-amber-800">
+                                {s.separateSale}
+                              </span>
+                            )}
                             {canEdit && (
                               <span className="shrink-0 text-xs text-slate-400 underline underline-offset-2">
                                 {s.editItem}

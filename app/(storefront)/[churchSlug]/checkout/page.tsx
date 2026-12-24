@@ -6,8 +6,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCart } from "@/hooks/use-cart";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
+import type { PriceChange } from "@/lib/orders/shopper-order";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type FulfillmentType = "PICKUP" | "DELIVERY" | "DINE_IN";
 type PaymentMethod = "pay_online" | "pay_on_pickup" | "cash" | "zelle";
@@ -78,7 +79,7 @@ function getNextSevenDays(): Array<{ value: string; label: string }> {
 export default function CheckoutPage() {
   const params = useParams<{ churchSlug: string }>();
   const router = useRouter();
-  const { items, total, clearCart } = useCart();
+  const { items, total, clearCart, reprice } = useCart();
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -118,6 +119,11 @@ export default function CheckoutPage() {
   const [tipPercentages, setTipPercentages] = useState<number[]>([10, 15, 20]);
   const [selectedTipPct, setSelectedTipPct] = useState<number | null>(null);
 
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
   const churchSlug = params.churchSlug;
   const nextSevenDays = getNextSevenDays();
 
@@ -134,8 +140,7 @@ export default function CheckoutPage() {
     );
   }
 
-  // Fetch delivery zones and payment config once when component mounts
-  useEffect(() => {
+  const loadZones = useCallback(() => {
     fetch(`/api/storefront/${churchSlug}/delivery-zones`)
       .then((res) => (res.ok ? res.json() : { zones: [], minItemsForDelivery: null }))
       .then((data: { zones?: DeliveryZone[]; minItemsForDelivery?: number | null }) => {
@@ -145,6 +150,11 @@ export default function CheckoutPage() {
       .catch(() => {
         // Silently ignore — delivery zone lookup is best-effort
       });
+  }, [churchSlug]);
+
+  // Fetch delivery zones and payment config once when component mounts
+  useEffect(() => {
+    loadZones();
 
     fetch(`/api/storefront/${churchSlug}/payment-config`)
       .then((res) =>
@@ -190,7 +200,7 @@ export default function CheckoutPage() {
       .catch(() => {
         // Silently ignore — tip config is best-effort
       });
-  }, [churchSlug]);
+  }, [churchSlug, loadZones]);
 
   const fetchTimeSlots = useCallback(
     (date: string) => {
@@ -254,6 +264,20 @@ export default function CheckoutPage() {
     );
   }
 
+  /** Shows why the order was refused; new prices go into the cart so they can be accepted. */
+  function showRefusal(
+    data: { error?: string; priceChange?: PriceChange; reloadTimes?: boolean },
+    fallback: string,
+  ) {
+    // Also drops the refused time.
+    if (data.reloadTimes) fetchTimeSlots(selectedDate);
+    if (data.priceChange) {
+      reprice(data.priceChange.lines);
+      loadZones();
+    }
+    setError(data.error ?? fallback);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -296,8 +320,10 @@ export default function CheckoutPage() {
         });
 
         if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
-          setError(data.error ?? "Failed to start checkout. Please try again.");
+          showRefusal(
+            await res.json().catch(() => ({})),
+            "Failed to start checkout. Please try again.",
+          );
           return;
         }
 
@@ -325,8 +351,7 @@ export default function CheckoutPage() {
       });
 
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(data.error ?? "Something went wrong. Please try again.");
+        showRefusal(await res.json().catch(() => ({})), "Something went wrong. Please try again.");
         return;
       }
 
@@ -367,6 +392,7 @@ export default function CheckoutPage() {
     scheduledFor: fulfillment === "PICKUP" && selectedSlot ? selectedSlot : null,
     smsOptIn: phone.trim() ? smsOptIn : false,
     tip: tipCents,
+    expectedTotal: orderTotal,
     items: items.map((item) => ({
       itemId: item.itemId,
       catalogId: item.catalogId,
@@ -794,7 +820,14 @@ export default function CheckoutPage() {
         )}
 
         {error && (
-          <p className="rounded-lg bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{error}</p>
+          <p
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            className="rounded-lg bg-rose-50 px-4 py-2.5 text-sm text-rose-700"
+          >
+            {error}
+          </p>
         )}
 
         <Button

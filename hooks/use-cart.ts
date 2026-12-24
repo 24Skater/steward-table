@@ -121,7 +121,18 @@ export function useCart() {
 
   const clearCart = () => change(key, () => []);
 
+  /** Takes the server's new prices, one for each line in cart order. */
+  const reprice = (prices: Pick<CartItem, "basePrice" | "modifiers">[]) =>
+    change(key, (current) =>
+      current.map((item, i) => {
+        const price = prices[i];
+        if (!price) return item;
+        const unit = price.modifiers.reduce((s, m) => s + m.priceDelta, price.basePrice);
+        return { ...item, ...price, totalPrice: unit * item.quantity };
+      }),
+    );
+
   const total = items.reduce((sum, item) => sum + item.totalPrice, 0);
 
-  return { items, addItem, removeItem, updateQuantity, updateItem, clearCart, total };
+  return { items, addItem, removeItem, updateQuantity, updateItem, reprice, clearCart, total };
 }

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
 import { setOrderPass } from "@/lib/orders/guest-pass";
-import { priceLines } from "@/lib/orders/price-lines";
+import { checkShopperOrder } from "@/lib/orders/shopper-order";
 import { addressFor, onOwnHost } from "@/lib/platform/church-host";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
 import type { Prisma } from "@prisma/client";
@@ -38,17 +38,14 @@ interface CheckoutRequestBody {
   phone?: string | null;
   email?: string | null;
   notes?: string | null;
-  fulfillment?: string;
+  fulfillment?: "PICKUP" | "DELIVERY" | "DINE_IN";
   zoneId?: string | null;
   scheduledFor?: string | null;
   smsOptIn?: boolean;
   tip?: number;
+  expectedTotal?: number;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
-}
-
-function isValidFulfillment(value: string): value is "PICKUP" | "DELIVERY" | "DINE_IN" {
-  return ["PICKUP", "DELIVERY", "DINE_IN"].includes(value);
 }
 
 export async function POST(req: NextRequest) {
@@ -71,11 +68,9 @@ export async function POST(req: NextRequest) {
     email,
     notes,
     fulfillment,
-    zoneId,
     deliveryAddress,
     scheduledFor,
     smsOptIn,
-    tip,
     items,
   } = body;
 
@@ -83,7 +78,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
 
-  const fulfillmentType = fulfillment && isValidFulfillment(fulfillment) ? fulfillment : "PICKUP";
+  const fulfillmentType = fulfillment ?? "PICKUP";
 
   // Resolve church (bypass tenancy for guest checkout)
   const church = await (db.church.findFirst as PrismaBypass)({
@@ -123,19 +118,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid catalog" }, { status: 400 });
   }
 
-  const lines = await priceLines(church.id as string, items, { openOnly: true });
-  if (!Array.isArray(lines)) {
-    return NextResponse.json({ error: lines.error }, { status: 400 });
+  const checked = await checkShopperOrder(
+    { id: church.id as string, currency: church.currency as string },
+    { ...body, fulfillment: fulfillmentType },
+  );
+  if (!checked.ok) {
+    const { ok, status, ...why } = checked;
+    return NextResponse.json(why, { status });
   }
-
-  // Look up delivery zone if provided
-  const zone = zoneId
-    ? await db.deliveryZone.findFirst({
-        where: { id: zoneId, churchId: church.id as string },
-        select: { id: true, feeCents: true },
-      })
-    : null;
-  const deliveryFeeCents = fulfillmentType === "DELIVERY" ? (zone?.feeCents ?? 0) : 0;
+  const { lines, zone, deliveryFee: deliveryFeeCents, tip: tipAmount } = checked;
 
   // Find or create guest customer
   const phoneNormalized = phone?.replace(/\D/g, "") || null;
@@ -214,7 +205,6 @@ export async function POST(req: NextRequest) {
   });
 
   const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
-  const tipAmount = typeof tip === "number" && tip >= 0 ? Math.round(tip) : 0;
   const orderTotal = subtotal + deliveryFeeCents + tipAmount;
 
   // Create a DRAFT order so we have an orderId before redirecting to Stripe

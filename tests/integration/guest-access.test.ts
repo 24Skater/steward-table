@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guests, the scheduler and the consol
             modifiers: [],
           },
         ],
+        expectedTotal: 1000,
       }),
     );
     const { orderId } = (await res.json()) as { orderId: string };

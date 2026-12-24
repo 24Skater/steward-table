@@ -77,6 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
         churchSlug: church.slug,
         customerName: "Guest",
         items: [{ itemId: church.itemId, catalogId: church.catalogId, quantity: 1, modifiers: [] }],
+        expectedTotal: 1000,
       }),
     );
     expect(res.status).toBe(200);

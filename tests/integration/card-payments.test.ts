@@ -45,6 +45,7 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     churchSlug: church.slug,
     customerName: "Guest",
     items: [line()],
+    expectedTotal: 2000,
     ...over,
   });
 
@@ -86,6 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
       zoneId: church.zoneId,
       deliveryAddress: address,
       tip: 150,
+      expectedTotal: 2450,
     });
 
     const order = await orderRow(orderId);
@@ -101,15 +103,16 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect((await orderRow(orderId)).total).toBe(2000);
   });
 
-  it("charges and records nothing for another church's zone", async () => {
+  it("charges this church's zone for the postcode, whatever zone is named", async () => {
     const { orderId, charged } = await placed({
       fulfillment: "DELIVERY",
       zoneId: other.zoneId,
       deliveryAddress: address,
+      expectedTotal: 2300,
     });
 
-    expect(charged).toBe(2000);
-    expect((await orderRow(orderId)).deliveryInfo?.zoneId).toBeNull();
+    expect(charged).toBe(2300);
+    expect((await orderRow(orderId)).deliveryInfo?.zoneId).toBe(church.zoneId);
   });
 
   it("confirms a DRAFT order once it is paid", async () => {

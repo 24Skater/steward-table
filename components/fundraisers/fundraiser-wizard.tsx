@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -335,6 +336,11 @@ export function FundraiserWizard({
               value={closesAt}
               onChange={(e) => setClosesAt(e.target.value)}
             />
+            {saleHasClosed(closesAt) && (
+              <p role="alert" className="mt-1 text-sm text-amber-700">
+                {CLOSED_WARNING}
+              </p>
+            )}
           </div>
           <Button onClick={() => setOpenSection("items")}>Next: Menu items</Button>
         </div>

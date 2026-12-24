@@ -291,6 +291,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
   const cart = (c: Church) => ({
     churchSlug: c.slug,
     customerName: "Guest",
+    expectedTotal: 1000,
     items: [
       {
         itemId: c.itemId,

@@ -28,6 +28,8 @@ const orderShape = z.object({
   zoneId: optionalText,
   scheduledFor: z.string().refine(nearToday).nullish(),
   tip: z.number().min(0).max(MAX_TIP_CENTS).nullish(),
+  fulfillment: z.enum(["PICKUP", "DELIVERY", "DINE_IN"]).nullish(),
+  expectedTotal: z.number().int().min(0).nullish(),
   deliveryAddress: z
     .object({ line1: text, city: text, region: text, postalCode: text, country: text })
     .nullish(),
@@ -51,6 +53,7 @@ const orderShape = z.object({
 const FIELD_NAMES: Record<string, string> = {
   items: "items and quantities",
   tip: "tip",
+  fulfillment: "pickup or delivery choice",
   scheduledFor: "date and time",
   deliveryAddress: "delivery address",
   notes: "notes",

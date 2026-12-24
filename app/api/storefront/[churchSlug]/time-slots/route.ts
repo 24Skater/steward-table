@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { pickupSettings } from "@/lib/orders/pickup-time";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface TimeSlot {
@@ -7,11 +8,6 @@ interface TimeSlot {
   available: boolean;
 }
 
-const DEFAULT_WINDOW_START_HOUR = 10; // 10:00 AM
-const DEFAULT_WINDOW_START_MINUTE = 0;
-const DEFAULT_WINDOW_END_HOUR = 20; // 8:00 PM
-const DEFAULT_WINDOW_END_MINUTE = 0;
-const DEFAULT_SLOT_INTERVAL_MINUTES = 30;
 const BUFFER_MINUTES = 30;
 
 function pad(n: number): string {
@@ -73,25 +69,14 @@ export async function GET(
     return NextResponse.json({ error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
   }
 
-  // Read pickup window settings from church brandTokens with fallback to defaults
-  const brandTokens =
-    church.settings?.brandTokens && typeof church.settings.brandTokens === "object"
-      ? (church.settings.brandTokens as Record<string, unknown>)
-      : {};
-  const windowStartHour =
-    typeof brandTokens.pickupWindowStartHour === "number"
-      ? brandTokens.pickupWindowStartHour
-      : DEFAULT_WINDOW_START_HOUR;
-  const windowStartMinute = DEFAULT_WINDOW_START_MINUTE;
-  const windowEndHour =
-    typeof brandTokens.pickupWindowEndHour === "number"
-      ? brandTokens.pickupWindowEndHour
-      : DEFAULT_WINDOW_END_HOUR;
-  const windowEndMinute = DEFAULT_WINDOW_END_MINUTE;
-  const intervalMinutes =
-    typeof brandTokens.slotIntervalMinutes === "number"
-      ? brandTokens.slotIntervalMinutes
-      : DEFAULT_SLOT_INTERVAL_MINUTES;
+  const {
+    startHour: windowStartHour,
+    endHour: windowEndHour,
+    intervalMinutes,
+    maxPerSlot: maxOrdersPerSlot,
+  } = pickupSettings(church.settings?.brandTokens);
+  const windowStartMinute = 0;
+  const windowEndMinute = 0;
 
   // Earliest bookable time = now + buffer
   const earliest = new Date(now.getTime() + BUFFER_MINUTES * 60 * 1000);
@@ -128,10 +113,6 @@ export async function GET(
   } else {
     cursor.setSeconds(0, 0);
   }
-
-  // Capacity limit (0 = unlimited)
-  const maxOrdersPerSlot =
-    typeof brandTokens.maxOrdersPerSlot === "number" ? brandTokens.maxOrdersPerSlot : 0;
 
   // Count existing orders per slot if capacity enforcement is on
   const slotCounts: Record<string, number> = {};

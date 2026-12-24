@@ -50,13 +50,23 @@ export function ItemCard({
   isAvailable = true,
   maxQuantityPerOrder,
 }: ItemCardProps) {
-  const { addItem } = useCart();
+  const { items, addItem } = useCart();
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const s = useStorefrontStrings();
 
   const hasRequiredModifiers = modifierGroups.some((g) => g.isRequired);
   const hasAnyModifiers = modifierGroups.length > 0;
+
+  /** Says what was added, and at once if checkout will refuse the mix. */
+  function announce(added: string) {
+    // The server takes the first line's sale, so anything else is the odd one out.
+    const mixed = items.length > 0 && items[0]?.catalogId !== catalogId;
+    toast(
+      mixed ? `${added}. ${s.mixedSales}` : added,
+      mixed ? Number.POSITIVE_INFINITY : undefined,
+    );
+  }
 
   function handleAddClick() {
     if (!isAvailable) return;
@@ -72,7 +82,7 @@ export function ItemCard({
         modifiers: [],
         totalPrice: price,
       });
-      toast(`Added 1 × ${name}`);
+      announce(`Added 1 × ${name}`);
     }
   }
 
@@ -88,7 +98,7 @@ export function ItemCard({
       modifierGroupDefs: modifierGroups.length > 0 ? modifierGroups : undefined,
     });
     setDialogOpen(false);
-    toast(`Added ${qty > 1 ? `${qty} × ` : ""}${name}`);
+    announce(`Added ${qty > 1 ? `${qty} × ` : ""}${name}`);
   }
 
   return (

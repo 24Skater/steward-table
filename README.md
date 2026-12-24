@@ -256,6 +256,23 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   payment settings page says what is missing.
 - **Unfinished guest orders.** Guest orders that showed an error were still saved,
   as `DRAFT` orders with no captured payment. They never reached the kitchen.
+- **Guest orders are now checked by the server**, cash and card alike. Orders that
+  went through before are refused when an item is sold out or switched off; over its
+  per-order limit; missing a required choice, or with too many; mixing two sales;
+  before the sale opens or after its closing time, even if the sale is still marked
+  open; or at a pickup time that is past, outside your pickup hours (10:00 to 20:00
+  unless you changed them, on the server's clock) or full. Look over your sales'
+  opening and closing times before upgrading.
+- **If you have delivery zones,** a delivery needs a street address and a postcode in
+  one of them, meets that zone's minimum, and pays that zone's fee. Without zones,
+  the checkout page does not take delivery, as before; the order API still does, free
+  and to any address. Staff and volunteer orders are not held to these rules.
+- **Pickup, delivery and dine-in** that you have switched off are now refused. A sale
+  outside its opening and closing times is also gone from the menu.
+- **Changed prices are no longer charged silently.** Guests are shown the new prices
+  and order again. Anyone with the checkout page open during the upgrade is asked to
+  reload it. If you call the guest order or checkout API yourself, send
+  `expectedTotal`: the total in cents, fee and tip included.
 - **Old invitations.** Invitation emails sent before this version link to a page
   that does not exist. Revoke those invitations on the Team page and invite again.
 
