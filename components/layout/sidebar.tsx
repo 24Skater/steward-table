@@ -1,6 +1,7 @@
 "use client";
 
 import { NotificationBell } from "@/components/layout/notification-bell";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { signOutAction } from "@/lib/auth/actions";
 import { cn } from "@/lib/utils";
 import {
@@ -9,6 +10,7 @@ import {
   ChefHat,
   ClipboardList,
   LogOut,
+  Menu,
   Package,
   Search,
   Settings,
@@ -21,6 +23,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 const NAV_ITEMS = [
   { href: "/orders", label: "Orders", icon: ClipboardList },
@@ -49,13 +52,48 @@ interface SidebarProps {
 const SIGN_OUT_CLASS =
   "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors min-h-[44px] w-full text-left text-slate-400 hover:text-slate-100 hover:bg-slate-800/60";
 
-export function Sidebar({ churchName, hosted }: SidebarProps) {
+/** A column on a wide screen; on a narrow one, a bar with a button that opens it. */
+export function Sidebar(props: SidebarProps) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closes when the page changes
+  useEffect(() => setOpen(false), [pathname]);
+
+  return (
+    <>
+      <aside className="hidden md:flex flex-col w-56 shrink-0 bg-slate-900 text-slate-100">
+        <SidebarContent {...props} />
+      </aside>
+      <header className="md:hidden flex items-center gap-2 h-12 px-2 shrink-0 bg-slate-900 text-slate-100">
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger
+            aria-label="Open menu"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-slate-800"
+          >
+            <Menu size={20} aria-hidden="true" />
+          </SheetTrigger>
+          <SheetContent
+            side="left"
+            aria-describedby={undefined}
+            className="flex w-64 flex-col gap-0 overflow-y-auto border-slate-800 bg-slate-900 p-0 text-slate-100"
+          >
+            <SheetTitle className="sr-only">Menu</SheetTitle>
+            <SidebarContent {...props} onLeave={() => setOpen(false)} />
+          </SheetContent>
+        </Sheet>
+        <p className="truncate text-sm font-medium">{props.churchName ?? "Steward · Table"}</p>
+      </header>
+    </>
+  );
+}
+
+function SidebarContent({ churchName, hosted, onLeave }: SidebarProps & { onLeave?: () => void }) {
   const pathname = usePathname();
 
   return (
-    <aside className="flex flex-col w-56 shrink-0 bg-slate-900 text-slate-100">
+    <>
       {/* Header */}
-      <div className="px-4 py-4 border-b border-slate-800">
+      <div className="px-4 py-4 pr-12 md:pr-4 border-b border-slate-800">
         <p className="text-xs font-medium text-slate-400 uppercase tracking-wider truncate">
           {churchName ?? "Steward · Table"}
         </p>
@@ -66,6 +104,7 @@ export function Sidebar({ churchName, hosted }: SidebarProps) {
         <button
           type="button"
           onClick={() => {
+            onLeave?.();
             const evt = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true });
             window.dispatchEvent(evt);
           }}
@@ -147,6 +186,6 @@ export function Sidebar({ churchName, hosted }: SidebarProps) {
           </form>
         )}
       </div>
-    </aside>
+    </>
   );
 }

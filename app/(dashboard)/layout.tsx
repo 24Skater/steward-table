@@ -30,9 +30,9 @@ export default async function DashboardLayout({
   });
 
   return (
-    <div className="flex w-full h-screen overflow-hidden bg-slate-100">
+    <div className="flex flex-col md:flex-row w-full h-screen overflow-hidden bg-slate-100">
       <Sidebar churchName={church?.name} hosted={platformClient() !== null} />
-      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+      <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>
       <CommandPalette />

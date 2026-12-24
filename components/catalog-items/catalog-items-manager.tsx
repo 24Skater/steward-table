@@ -324,7 +324,7 @@ function SortableCatalogItemRow({
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center justify-between px-4 py-3 gap-4 bg-white"
+      className="flex flex-wrap items-center justify-between px-4 py-3 gap-4 bg-white"
     >
       <button
         type="button"
@@ -336,7 +336,7 @@ function SortableCatalogItemRow({
         <GripVertical className="h-4 w-4" />
       </button>
 
-      <div className="flex-1 min-w-0 space-y-0.5">
+      <div className="flex-1 min-w-32 space-y-0.5">
         <div className="flex items-center gap-2">
           <span className="font-medium text-slate-900 text-sm truncate">{ci.item.name}</span>
           {!(ci.item.translations as ItemTranslations | null)?.es?.name?.trim() && (
@@ -356,7 +356,7 @@ function SortableCatalogItemRow({
         )}
       </div>
 
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex flex-wrap items-center justify-end gap-3 ml-auto">
         <InlineMaxQty
           catalogId={catalogId}
           itemId={ci.itemId}
@@ -543,7 +543,7 @@ export function CatalogItemsManager({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <Link
             href="/catalog"
