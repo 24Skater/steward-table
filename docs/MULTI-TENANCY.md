@@ -68,6 +68,38 @@ Add new derivations to `lib/platform-domain.ts`. Do not reach for the
 environment variable directly, and do not reintroduce a literal domain.
 `scripts/ci/check-platform-boundaries.sh` enforces both.
 
+## A host for each church
+
+By default one installation has one address, and each church's storefront is a
+path on it. If you host many churches behind one proxy, each can have a hostname
+of its own instead:
+
+```sh
+PLATFORM_CHURCH_HOST="{slug}-table.example.org"
+NEXTAUTH_URL=            # leave unset
+AUTH_TRUST_HOST="true"
+```
+
+Everything for a church is then on `https://{slug}-table.example.org`: the
+storefront at `/{slug}`, the staff app and its sign-in, invitations, volunteer
+links, the Stripe return and the webhook (`/api/webhooks/stripe`; Settings shows
+the full address to copy into Stripe). Each host serves only its own church:
+
+- another church's storefront, order, volunteer link or invitation is not found;
+- a session carries only the memberships of the host's church, and someone who
+  is not on its team is told so;
+- a host that names no church is not found, except for `/api/internal`,
+  `/api/cron` and `/api/webhooks`, whose callers prove who they are;
+- churches are not created from a host, so onboarding is off; create them with
+  `POST /api/internal/provision`.
+
+Links are built from the church's stored address, never from the request. The
+proxy must pass the `Host` header through and overwrite `X-Forwarded-Host`.
+Register the sign-in callback of any provider for every host
+(`https://*.example.org/auth/callback/<provider>`, where the provider allows a
+wildcard). Google does not, so use email, password or an identity provider that
+does.
+
 ## Optional: hosted entitlements
 
 If you run this app as part of a hosted Steward subscription, it can ask a

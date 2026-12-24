@@ -280,9 +280,10 @@ whether the app works.
 | --- | :--: | --- | --- |
 | `DATABASE_URL` | yes | — | PostgreSQL 16 connection string |
 | `NEXTAUTH_SECRET` | yes | — | Session signing key — `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | yes | — | The app's own public URL |
+| `NEXTAUTH_URL` | yes, unless `PLATFORM_CHURCH_HOST` is set | — | The app's own public URL |
 | `PLATFORM_ROOT_DOMAIN` | in production | `localhost:3000` | Root domain for app and storefront hosts and email senders |
 | `APP_URL` | no | derived from the root domain | Overrides the app's base URL, for previews and tunnels |
+| `PLATFORM_CHURCH_HOST` | no | unset | One hostname per church, e.g. `{slug}-table.example.org`. See [a host for each church](docs/MULTI-TENANCY.md#a-host-for-each-church) |
 | `CRON_SECRET` | for scheduled jobs | — | Bearer token for `/api/cron/no-show-sweep`, which refuses every call without it |
 | `AUTH_TRUST_HOST` | on CI | `true` | Required behind a proxy and on CI runners |
 | `ENCRYPTION_KEY` | for Stripe | — | AES-256-GCM key for stored church API keys |

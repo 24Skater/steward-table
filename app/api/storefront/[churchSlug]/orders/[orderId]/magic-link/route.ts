@@ -1,5 +1,6 @@
 import { createMagicLinkToken } from "@/lib/auth/create-phone-session";
 import { db } from "@/lib/db";
+import { addressFor } from "@/lib/platform/church-host";
 import { sendSms } from "@/lib/sms";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -42,7 +43,7 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
   const phone = order.customer.phone;
   const { token } = await createMagicLinkToken(phone);
 
-  const baseUrl = process.env.NEXTAUTH_URL ?? "";
+  const baseUrl = addressFor(churchSlug, process.env.NEXTAUTH_URL ?? "");
   const callbackUrl = `/${churchSlug}/order/${orderId}`;
   const magicUrl = `${baseUrl}/${churchSlug}/auth/verify?token=${token}&phone=${encodeURIComponent(phone)}&orderId=${orderId}&next=${encodeURIComponent(callbackUrl)}`;
 

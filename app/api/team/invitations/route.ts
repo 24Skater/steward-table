@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
+import { addressOfChurch } from "@/lib/platform/church-address";
 import { can } from "@/lib/rbac/can";
 import type { Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -143,7 +144,8 @@ export async function POST(req: NextRequest) {
     _bypassTenancyCheck: true,
   });
 
-  const inviteUrl = `${appBaseUrl()}/invite/${token}`;
+  const base = await addressOfChurch(membership.churchId, appBaseUrl());
+  const inviteUrl = `${base}/invite/${token}`;
   const sent = await sendInvitation(emailLower, body.role, inviteUrl);
   // With no email, the inviter is the only one who can pass the link on.
   return NextResponse.json(sent ? invitation : { ...invitation, inviteUrl }, { status: 201 });

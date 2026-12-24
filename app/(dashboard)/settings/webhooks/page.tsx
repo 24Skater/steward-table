@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { appBaseUrl } from "@/lib/platform-domain";
+import { addressOfChurch } from "@/lib/platform/church-address";
 import { can } from "@/lib/rbac/can";
 import type { Role } from "@prisma/client";
 import { redirect } from "next/navigation";
@@ -59,8 +60,8 @@ export default async function WebhooksPage() {
     ...({ _bypassTenancyCheck: true } as object),
   })) as WebhookEventRow[];
 
-  const appUrl = appBaseUrl();
-  const webhookEndpoint = `${appUrl}/api/payments/stripe/webhook`;
+  const appUrl = await addressOfChurch(membership.churchId, appBaseUrl());
+  const webhookEndpoint = `${appUrl}/api/webhooks/stripe`;
 
   return (
     <div className="flex flex-col h-full">
