@@ -2,6 +2,7 @@ import { KitchenDisplay } from "@/components/kitchen/kitchen-display";
 import { requireActiveMembership } from "@/lib/auth/helpers";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { churchZone } from "@/lib/time/church-zone";
 import { notFound } from "next/navigation";
 
 export default async function KitchenSlugPage({
@@ -30,5 +31,11 @@ export default async function KitchenSlugPage({
   });
   if (!kitchen) notFound();
 
-  return <KitchenDisplay slug={kitchen.slug} kitchenName={kitchen.name} />;
+  return (
+    <KitchenDisplay
+      slug={kitchen.slug}
+      kitchenName={kitchen.name}
+      timeZone={await churchZone(membership.churchId)}
+    />
+  );
 }

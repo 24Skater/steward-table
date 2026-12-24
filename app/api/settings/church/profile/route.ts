@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { platformClient } from "@/lib/platform/entitlements";
 import { RESERVED_ADDRESSES, RESERVED_ADDRESS_MESSAGE } from "@/lib/platform/request-gate";
 import { can } from "@/lib/rbac/can";
+import { zoneOrUndefined } from "@/lib/time/church-time";
 import { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import { z } from "zod";
 const putSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
   slug: z.string().min(1, "Slug is required"),
-  timezone: z.string().min(1),
+  timezone: z.string().refine(zoneOrUndefined, "Choose a time zone from the list"),
   legalName: z.string().max(200).nullable().optional(),
   logoUrl: z.string().url().nullable().optional(),
   accentColor: z

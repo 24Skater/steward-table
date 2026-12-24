@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { FulfillmentType, OrderStatus, PaymentMethod } from "@prisma/client";
 import { redirect } from "next/navigation";
 
@@ -10,15 +12,15 @@ function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function formatDateTime(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", {
+function formatDateTime(date: Date, zone: string | null): string {
+  return formatIn(zone, date, {
     weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  });
 }
 
 function formatStatus(status: OrderStatus): string {
@@ -64,6 +66,7 @@ export default async function PrintReceiptPage({
   if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const { churchId } = activeMembership;
+  const zone = await churchZone(churchId);
   const { orderId } = await params;
 
   const [order, churchSettings] = await Promise.all([
@@ -314,7 +317,7 @@ export default async function PrintReceiptPage({
           <div className="order-number">Order #{order.number}</div>
 
           {/* Date / time */}
-          <div className="order-date">{formatDateTime(new Date(order.createdAt))}</div>
+          <div className="order-date">{formatDateTime(new Date(order.createdAt), zone)}</div>
 
           {/* Status */}
           <div className="status-row">

@@ -15,6 +15,8 @@ import { FULFILLMENT_LABELS, formatOrderTime, getNextStep } from "./order-utils"
 // ── Types ────────────────────────────────────────────────────────────────────
 
 interface OrdersPageProps {
+  /** The church's zone: its times are shown, whatever this device is set to. */
+  timeZone: string | null;
   orders: OrderRowData[];
   churchId: string;
   range: DateRange;
@@ -152,7 +154,7 @@ function filterOrders(orders: OrderRowData[], tab: FilterTab): OrderRowData[] {
 
 // ── Mobile card ───────────────────────────────────────────────────────────────
 
-function MobileOrderCard({ order }: { order: OrderRowData }) {
+function MobileOrderCard({ order, timeZone }: { order: OrderRowData; timeZone: string | null }) {
   const router = useRouter();
   const [inFlight, setInFlight] = useState(false);
   const nextStep = getNextStep(order.status, order.fulfillment);
@@ -201,7 +203,7 @@ function MobileOrderCard({ order }: { order: OrderRowData }) {
           ${(order.total / 100).toFixed(2)}
         </span>
         <span>&middot;</span>
-        <span className="tabular-nums">{formatOrderTime(displayTime)}</span>
+        <span className="tabular-nums">{formatOrderTime(displayTime, timeZone)}</span>
       </div>
       {nextStep && !inFlight && (
         <button
@@ -316,7 +318,7 @@ function BulkFailures({ failures, onClose }: { failures: string[]; onClose: () =
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPageProps) {
+export function OrdersPage({ orders, churchId, range, drivers = [], timeZone }: OrdersPageProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [search, setSearch] = useState("");
@@ -562,7 +564,7 @@ export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPage
                           />
                         </td>
                         {/* Delegate remaining cells to OrderRow (rendered inline) */}
-                        <OrderRow order={order} drivers={drivers} />
+                        <OrderRow order={order} drivers={drivers} timeZone={timeZone} />
                       </tr>
                     ))}
                   </tbody>
@@ -573,7 +575,7 @@ export function OrdersPage({ orders, churchId, range, drivers = [] }: OrdersPage
             {/* Mobile card stack */}
             <div className="sm:hidden px-4 py-4 flex flex-col gap-3">
               {visible.map((order) => (
-                <MobileOrderCard key={order.id} order={order} />
+                <MobileOrderCard key={order.id} order={order} timeZone={timeZone} />
               ))}
             </div>
           </>

@@ -26,7 +26,8 @@ export function clientAddress(headers: Headers): string | null {
 
 /** One IPv6 subscriber holds a whole /64, so that is what gets counted. */
 function network(address: string): string {
-  const v4 = address.match(/(?:^|:)((?:\d{1,3}\.){3}\d{1,3})$/)?.[1];
+  // Some proxies add the port, which differs on every connection.
+  const v4 = address.match(/(?:^|:)((?:\d{1,3}\.){3}\d{1,3})(?::\d+)?$/)?.[1];
   if (v4 || !address.includes(":")) return v4 ?? address;
   const [head = "", tail] = address.split("::");
   const groups = head ? head.split(":") : [];

@@ -3,6 +3,7 @@ import { escapeHtml } from "@/lib/html";
 import { contactOf } from "@/lib/orders/order-contact";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
 import { addressFor } from "@/lib/platform/church-host";
+import { formatIn } from "@/lib/time/church-time";
 import { isEmail } from "@/lib/validation/email";
 import { Resend } from "resend";
 
@@ -26,6 +27,7 @@ interface OrderNotificationPayload {
   orderNumber: number;
   fulfillment: string;
   scheduledFor: Date | null;
+  timezone?: string | null;
   total: number;
   items: OrderItemDetail[];
   replyToEmail: string | null;
@@ -109,6 +111,7 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
           id: true,
           slug: true,
           name: true,
+          timezone: true,
           settings: { select: { replyToEmail: true, brandTokens: true } },
         },
       },
@@ -146,6 +149,7 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
     orderNumber: order.number,
     fulfillment: order.fulfillment,
     scheduledFor: order.scheduledFor,
+    timezone: order.church.timezone,
     total: order.total,
     items: order.items,
     replyToEmail: order.church.settings?.replyToEmail ?? null,
@@ -253,7 +257,7 @@ function buildFulfillmentLine(payload: OrderNotificationPayload): string {
 
   const scheduledLine = payload.scheduledFor
     ? `<br><span style="color: #64748b;">
-        Scheduled: ${new Date(payload.scheduledFor).toLocaleString("en-US", {
+        Scheduled: ${formatIn(payload.timezone, new Date(payload.scheduledFor), {
           dateStyle: "medium",
           timeStyle: "short",
         })}

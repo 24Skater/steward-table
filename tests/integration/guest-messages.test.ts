@@ -133,13 +133,32 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
       return { phone, email };
     }
 
+    it("leaves a typed name out of mail to the stored address", async () => {
+      const before = await known();
+      await order({ phone: before.phone, customerName: "Sam Typed", paymentMethod: "cash" });
+      await vi.waitFor(() => expect(sentTo(before.email)).toHaveLength(1));
+      const mail = sentTo(before.email)[0]?.[0];
+      expect(mail.html).toContain("Pat Known");
+      expect(JSON.stringify(mail)).not.toContain("Sam Typed");
+    });
+
     it.each([
       ["a cash order", "cash"],
       ["a card order", "card"],
     ])("changes nothing stored and writes to the address typed: %s", async (_what, how) => {
       const before = await known();
       const typed = address();
-      const body = { phone: before.phone, email: typed, customerName: "Sam Typed", smsOptIn: true };
+      // A clock no test machine is likely to run on.
+      const where = { id: church.churchId };
+      await raw.church.update({ where, data: { timezone: "Pacific/Auckland" } });
+      const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const body = {
+        phone: before.phone,
+        email: typed,
+        customerName: "Sam Typed",
+        smsOptIn: true,
+        scheduledFor: `${day}T18:00`,
+      };
       if (how === "cash") {
         await order({ ...body, paymentMethod: "cash" });
       } else {
@@ -172,6 +191,8 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
 
       await vi.waitFor(() => expect(sentTo(typed)).toHaveLength(1));
       expect(sentTo(typed)[0]?.[0].html).toContain("Sam Typed");
+      expect(sentTo(typed)[0]?.[0].html).toContain("6:00 PM");
+      await raw.church.update({ where, data: { timezone: "America/New_York" } });
       expect(sentTo(typed)[0]?.[0].html).not.toContain("Pat Known");
       expect(sentTo(before.email)).toEqual([]);
       expect(await customerByPhone(before.phone)).toMatchObject({
@@ -297,6 +318,9 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
       expect(of("2001:db8:1:2::1")).not.toBe(of("2001:db8:1:3::1"));
       expect(of("2001:db8::1")).toBe(of("2001:db8:0:0:9::"));
       expect(of("::ffff:10.1.2.3")).toBe("10.1.2.3");
+      // Some proxies add the port, which is new on every connection.
+      expect(of("1.2.3.4:5678")).toBe("1.2.3.4");
+      expect(of("::ffff:10.1.2.3:443")).toBe("10.1.2.3");
       expect(of("::::::::::::")).toBeTruthy();
     });
 

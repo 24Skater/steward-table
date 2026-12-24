@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { contactOf } from "@/lib/orders/order-contact";
 import { refundSummary } from "@/lib/payments/refund-summary";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
+import { churchZone } from "@/lib/time/church-zone";
 import { notFound, redirect } from "next/navigation";
 
 export default async function OrderDetailPage({
@@ -185,7 +186,12 @@ export default async function OrderDetailPage({
   return (
     <div className="flex flex-col h-full">
       <TopBar title={`Order #${raw.number}`} />
-      <OrderDetail order={order} auditLogs={auditLogs} drivers={drivers} />
+      <OrderDetail
+        order={order}
+        auditLogs={auditLogs}
+        drivers={drivers}
+        timeZone={await churchZone(churchId)}
+      />
     </div>
   );
 }

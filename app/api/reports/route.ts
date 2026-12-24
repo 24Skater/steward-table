@@ -4,6 +4,8 @@ import { getChannelBreakdown, getMinistryRollup } from "@/lib/fundraisers/report
 import { getKitchenRevenue } from "@/lib/kitchens/reporting";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
+import { startOfDay, startOfMonth, startOfWeek } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -12,21 +14,9 @@ const COMPLETED_STATUSES: OrderStatus[] = ["PICKED_UP", "DELIVERED", "SERVED", "
 
 type Range = "today" | "week" | "month";
 
-function getDateRange(range: Range): Date {
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  switch (range) {
-    case "today":
-      return startOfToday;
-    case "week": {
-      const start = new Date(startOfToday);
-      start.setDate(startOfToday.getDate() - startOfToday.getDay());
-      return start;
-    }
-    case "month":
-      return new Date(now.getFullYear(), now.getMonth(), 1);
-  }
+function getDateRange(range: Range, zone: string | null): Date {
+  const start = { today: startOfDay, week: startOfWeek, month: startOfMonth }[range];
+  return start(new Date(), zone);
 }
 
 export async function GET(request: NextRequest) {
@@ -61,13 +51,10 @@ export async function GET(request: NextRequest) {
 
   const range = (["today", "week", "month"].includes(rawRange) ? rawRange : "today") as Range;
 
-  const rangeStart = getDateRange(range);
-
-  // Determine the start of the current week for top items (always week-based)
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(startOfToday);
-  startOfWeek.setDate(startOfToday.getDate() - startOfToday.getDay());
+  const zone = await churchZone(churchId);
+  const rangeStart = getDateRange(range, zone);
+  // Top items are always for the current week.
+  const weekStart = startOfWeek(new Date(), zone);
 
   const [totalOrders, completedOrders, revenueResult, statusBreakdown, topItemsRaw] =
     await Promise.all([
@@ -109,7 +96,7 @@ export async function GET(request: NextRequest) {
         where: {
           order: {
             churchId,
-            createdAt: { gte: startOfWeek },
+            createdAt: { gte: weekStart },
           },
         },
         _sum: { quantity: true },

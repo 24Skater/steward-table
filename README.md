@@ -141,6 +141,20 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Before upgrading, check your church's time zone** in Settings. Pickup times,
+  tickets, emails, reports and exports now use it; earlier versions used the server's
+  clock, so a wrong zone did no harm. A church that never chose one may be set to
+  Eastern or Central Time.
+- **Orders already placed for a later time keep the moment they were saved with**,
+  which earlier versions worked out on the server's clock. With a server on UTC, a New
+  York church's "6:00 PM" now shows as 2:00 PM in summer and 1:00 PM in winter. If you
+  have such orders, export all orders before upgrading: the old file's "Scheduled For"
+  shows the time each guest chose when the server is on UTC. Give the kitchen that list.
+- **Exports** show order times on your church's clock, not UTC.
+- **Only the listed pickup times are accepted.** Orders that staff and volunteers
+  enter can still go past a slot's limit.
+  If you call an order API yourself, send `scheduledFor` as `2026-07-16T18:00` (your
+  church's clock) or with `Z` or an offset. Other forms are now refused.
 - **Set `NEXTAUTH_URL` to the app's public address.** Without it (or `AUTH_URL`),
   a production server no longer emails sign-in links: a forged request could
   point them at another site. Other ways of signing in are unaffected. This does
@@ -261,7 +275,7 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   per-order limit; missing a required choice, or with too many; mixing two sales;
   before the sale opens or after its closing time, even if the sale is still marked
   open; or at a pickup time that is past, outside your pickup hours (10:00 to 20:00
-  unless you changed them, on the server's clock) or full. Look over your sales'
+  unless you changed them, on your church's clock) or full. Look over your sales'
   opening and closing times before upgrading.
 - **If you have delivery zones,** a delivery needs a street address and a postcode in
   one of them, meets that zone's minimum, and pays that zone's fee. Without zones,
@@ -273,6 +287,22 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   and order again. Anyone with the checkout page open during the upgrade is asked to
   reload it. If you call the guest order or checkout API yourself, send
   `expectedTotal`: the total in cents, fee and tip included.
+- **Messages are limited.** In an hour: five to one email address or phone number, 300
+  for one church, 60 from one visitor, and five sign-in links to one address. Over
+  that the order is still taken and no message is sent. Behind two or more proxies,
+  set `TRUSTED_PROXY_HOPS`.
+- **Guest orders and customers.** A guest order no longer changes the customer already
+  stored under that phone number. The order page no longer offers to text a sign-in link
+  to the guest's phone. Drivers and viewers no longer have the kitchen screens.
+- **Customer details are for those who serve customers.** Viewers no longer see the
+  orders list, order pages, customers, deliveries, the drivers page or the orders
+  export. Cooks keep the kitchen screens and drivers their own deliveries, and neither
+  sees orders or customers. A volunteer coordinator or treasurer who needs the orders
+  list or its export should be given the Staff role on the Team page. Staff can also
+  take orders and refund up to the cap.
+- **Tell Stripe to report failed refunds.** In your Stripe webhook, also tick
+  `charge.refund.updated` and `refund.failed`. A refund that fails later then shows on
+  the order, so it can be sent again. Without them the order goes on saying refunded.
 - **Old invitations.** Invitation emails sent before this version link to a page
   that does not exist. Revoke those invitations on the Team page and invite again.
 

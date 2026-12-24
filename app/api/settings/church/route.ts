@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { zoneOrUndefined } from "@/lib/time/church-time";
 import { type NextRequest, NextResponse } from "next/server";
 
 export async function GET() {
@@ -76,6 +77,9 @@ export async function PATCH(req: NextRequest) {
 
   if (!body) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  if (body.timezone && !zoneOrUndefined(body.timezone)) {
+    return NextResponse.json({ error: "Choose a time zone from the list" }, { status: 400 });
   }
 
   const [updatedChurch] = await Promise.all([
