@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { checkShopperOrder } from "@/lib/orders/shopper-order";
+import { addressFor, onOwnHost } from "@/lib/platform/church-host";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
     _bypassTenancyCheck: true,
   });
 
-  if (!church) {
+  if (!church || !onOwnHost(req.headers, churchSlug)) {
     return NextResponse.json({ error: "Church not found" }, { status: 404 });
   }
 
@@ -263,7 +264,7 @@ export async function POST(req: NextRequest) {
   }
 
   const orderId = order.id;
-  const baseUrl = process.env.NEXTAUTH_URL ?? "";
+  const baseUrl = addressFor(churchSlug, process.env.NEXTAUTH_URL ?? "");
 
   // Build Stripe line items
   const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = lines.map((line) => ({

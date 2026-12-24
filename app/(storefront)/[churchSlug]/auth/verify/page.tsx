@@ -4,11 +4,13 @@ import {
   linkCustomerToUser,
   verifyMagicLinkToken,
 } from "@/lib/auth/create-phone-session";
+import { safePath } from "@/lib/auth/safe-path";
 import { db } from "@/lib/db";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 interface VerifyPageProps {
+  params: Promise<{ churchSlug: string }>;
   searchParams: Promise<{
     token?: string;
     phone?: string;
@@ -17,10 +19,11 @@ interface VerifyPageProps {
   }>;
 }
 
-export default async function MagicLinkVerifyPage({ searchParams }: VerifyPageProps) {
+export default async function MagicLinkVerifyPage({ params, searchParams }: VerifyPageProps) {
+  const { churchSlug } = await params;
   const { token, phone, orderId, next } = await searchParams;
 
-  const fallback = next ?? "/";
+  const fallback = safePath(next, "/");
 
   if (!token || !phone) {
     return <ErrorPage message="Invalid or expired link." backUrl={fallback} />;
@@ -36,7 +39,8 @@ export default async function MagicLinkVerifyPage({ searchParams }: VerifyPagePr
   // Link customer record if we have an orderId
   if (orderId) {
     const order = (await (db.order.findFirst as PrismaBypass)({
-      where: { id: orderId },
+      // The link is for this church's order; another church's is not claimed.
+      where: { id: orderId, church: { slug: churchSlug } },
       select: { customerId: true, customer: { select: { userId: true, phone: true } } },
       _bypassTenancyCheck: true,
     })) as {

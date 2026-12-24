@@ -1,8 +1,18 @@
 import { auth } from "@/lib/auth";
 import { extractTenantSlug } from "@/lib/platform-domain";
-import { activeMembership, subscriptionRequired } from "@/lib/platform/church-access";
+import { subscriptionRequired } from "@/lib/platform/church-access";
+import { addressFor, churchHostsOn } from "@/lib/platform/church-host";
 import { checkEntitlement, isMutationMethod } from "@/lib/platform/entitlements";
-import { gateFor, isStaticAsset } from "@/lib/platform/request-gate";
+import {
+  type HostChurch,
+  actingChurch,
+  belongsToChurch,
+  hostChurch,
+  notFound,
+  notOnTeam,
+  servedOnAnyHost,
+} from "@/lib/platform/host-gate";
+import { type GateKind, gateFor, isStaticAsset } from "@/lib/platform/request-gate";
 import { type NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -29,7 +39,12 @@ const NOT_SAVED = {
  * 402 for anything programmatic, a page for a person. An API client needs a
  * status it can branch on; a human needs somewhere to go.
  */
-function refuse(req: NextRequest, pathname: string, reason: keyof typeof NOT_SAVED): NextResponse {
+function refuse(
+  req: NextRequest,
+  base: string,
+  pathname: string,
+  reason: keyof typeof NOT_SAVED,
+): NextResponse {
   if (pathname.startsWith("/api")) {
     return subscriptionRequired(reason);
   }
@@ -44,13 +59,21 @@ function refuse(req: NextRequest, pathname: string, reason: keyof typeof NOT_SAV
     });
   }
 
-  const billingUrl = new URL("/billing/required", req.url);
+  const billingUrl = new URL("/billing/required", base);
   billingUrl.searchParams.set("reason", reason);
   return NextResponse.redirect(billingUrl);
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  let church: HostChurch | null = null;
+  if (churchHostsOn() && !servedOnAnyHost(pathname)) {
+    church = await hostChurch(req.headers);
+    if (!church || !(await belongsToChurch(pathname, church))) return notFound();
+  }
+  // The server's own idea of its address is not one a browser can reach.
+  const base = church ? addressFor(church.slug, req.url) : req.url;
 
   if (isStaticAsset(pathname)) {
     return NextResponse.next();
@@ -68,7 +91,8 @@ export async function middleware(req: NextRequest) {
   // entitlement gate: the storefront is public, and cutting off a church's
   // customers mid-order would punish the wrong people. The plan puts
   // public-traffic refusal at the edge, not here.
-  const churchSlug = extractChurchSlug(req);
+  // A church's own host is not the storefront subdomain, even where it looks like one.
+  const churchSlug = church ? null : extractChurchSlug(req);
 
   if (churchSlug && !pathname.startsWith("/(storefront)")) {
     const url = req.nextUrl.clone();
@@ -77,7 +101,7 @@ export async function middleware(req: NextRequest) {
     // api.{app} turns it into a staff page or an API route. Only the public
     // storefront is served this way.
     if (gateFor(url.pathname).gate !== "none") {
-      return new NextResponse("Not found", { status: 404 });
+      return notFound();
     }
     return NextResponse.rewrite(url);
   }
@@ -86,6 +110,17 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  return gateSession(req, gate, church, base);
+}
+
+/** A staff page or API request: sign in, then this church's team and subscription. */
+async function gateSession(
+  req: NextRequest,
+  gate: GateKind,
+  church: HostChurch | null,
+  base: string,
+): Promise<NextResponse> {
+  const { pathname } = req.nextUrl;
   const session = await auth();
 
   if (!session?.user?.id) {
@@ -93,8 +128,9 @@ export async function middleware(req: NextRequest) {
     // organization to check, and the route authenticates its own callers.
     if (gate === "session-optional") return NextResponse.next();
 
-    const signInUrl = new URL("/auth/sign-in", req.url);
-    signInUrl.searchParams.set("callbackUrl", req.url);
+    const signInUrl = new URL("/auth/sign-in", base);
+    // A path, which is all the sign-in page accepts.
+    signInUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
     return NextResponse.redirect(signInUrl);
   }
 
@@ -102,25 +138,19 @@ export async function middleware(req: NextRequest) {
   //
   // The org id is already in the session: Church.id IS the console's orgId, so
   // a membership's churchId needs no lookup and no extra round trip.
-  // The same membership the pages use.
-  const orgId = activeMembership(session.user.memberships)?.churchId;
+  const orgId = await actingChurch({ ...session.user, id: session.user.id }, church);
 
+  if (church && !orgId && gate === "session-required") return notOnTeam();
+
+  const response = NextResponse.next();
   if (orgId) {
     const entitlement = await checkEntitlement(orgId, isMutationMethod(req.method));
-
-    if (!entitlement.allow) {
-      return refuse(req, pathname, entitlement.reason);
-    }
-
-    const response = NextResponse.next();
-    response.headers.set("x-user-id", session.user.id);
+    if (!entitlement.allow) return refuse(req, base, pathname, entitlement.reason);
     // Lets the dashboard render a read-only banner without asking again.
     if (entitlement.readOnly) response.headers.set("x-entitlement-read-only", "1");
-    return response;
   }
 
   // Attach userId to request headers for downstream use
-  const response = NextResponse.next();
   response.headers.set("x-user-id", session.user.id);
   return response;
 }

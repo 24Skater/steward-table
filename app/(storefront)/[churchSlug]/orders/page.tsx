@@ -67,17 +67,23 @@ export default async function OrderHistoryPage({ params }: OrderHistoryPageProps
     notFound();
   }
 
+  // No way for a guest to sign in works yet, and /auth/sign-in is for staff.
   if (!session?.user) {
     return (
       <div className="mx-auto max-w-lg">
         <h1 className="mb-2 text-2xl font-bold text-slate-800">Your Orders</h1>
-        <p className="mb-6 text-slate-500">Sign in to view your order history at {church.name}.</p>
-        <Link
-          href="/auth/sign-in"
-          className="inline-block rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          Sign in
-        </Link>
+        <p className="text-slate-500">
+          Order history is not available yet. If you got a confirmation email from {church.name},
+          its “View order status” button opens your order. Otherwise, contact the church.
+        </p>
+        <div className="mt-6">
+          <Link
+            href={`/${churchSlug}/menu`}
+            className="text-sm text-emerald-600 underline-offset-2 hover:underline"
+          >
+            Browse the menu
+          </Link>
+        </div>
       </div>
     );
   }

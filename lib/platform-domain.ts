@@ -13,6 +13,8 @@
  * are set then, which is why the plain name is always read first.
  */
 
+import { churchHost } from "./platform/church-host";
+
 /** This app's slot in the platform host scheme. */
 export const APP_SLUG = "table";
 
@@ -70,6 +72,8 @@ export function appBaseUrl(root: string = PLATFORM_ROOT_DOMAIN): string {
  * so it falls back to the path-prefixed route the middleware rewrites to.
  */
 export function storefrontUrl(slug: string, root: string = PLATFORM_ROOT_DOMAIN): string {
+  const own = churchHost(slug);
+  if (own) return `https://${own}/${slug}`;
   if (isLocalRoot(root)) return `${appBaseUrl(root)}/${slug}`;
   return `${platformProtocol(root)}://${tenantHost(slug, root)}`;
 }

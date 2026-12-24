@@ -8,7 +8,7 @@ import { type CartItem, useCart } from "@/hooks/use-cart";
 import type { CartModifier } from "@/hooks/use-cart";
 import { Minus, Plus, ShoppingCart, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface CartShellProps {
   churchSlug: string;
@@ -34,6 +34,7 @@ export function CartShell({ churchSlug }: CartShellProps) {
   const [open, setOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<CartItem | null>(null);
   const isDesktop = useIsDesktop();
+  const headerButton = useRef<HTMLButtonElement>(null);
   const { items, removeItem, updateQuantity, updateItem, total } = useCart();
   const s = useStorefrontStrings();
 
@@ -65,10 +66,10 @@ export function CartShell({ churchSlug }: CartShellProps) {
     <>
       {/* Header cart button */}
       <button
+        ref={headerButton}
         type="button"
         onClick={() => setOpen(true)}
         className="relative inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
-        aria-label="Open cart"
       >
         <ShoppingCart className="h-4 w-4" />
         <span>{s.cart}</span>
@@ -129,6 +130,11 @@ export function CartShell({ churchSlug }: CartShellProps) {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side={isDesktop ? "right" : "bottom"}
+          // There is no SheetTrigger, so without this a keyboard user lands on the page body.
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            headerButton.current?.focus();
+          }}
           className={
             isDesktop
               ? "w-[420px] max-w-full overflow-y-auto px-0 pb-0 pt-0"

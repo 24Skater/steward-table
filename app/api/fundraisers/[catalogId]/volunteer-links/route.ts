@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { createVolunteerLink } from "@/lib/fundraisers/volunteer-links";
+import { addressOfChurch } from "@/lib/platform/church-address";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -46,6 +47,6 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
     createdById: session.user.id,
   });
 
-  const baseUrl = process.env.NEXTAUTH_URL ?? "";
+  const baseUrl = await addressOfChurch(membership.churchId, process.env.NEXTAUTH_URL ?? "");
   return NextResponse.json({ linkId, url: `${baseUrl}/v/${token}` }, { status: 201 });
 }

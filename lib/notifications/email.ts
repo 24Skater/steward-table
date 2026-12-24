@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { escapeHtml } from "@/lib/html";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
+import { addressFor } from "@/lib/platform/church-host";
 import { Resend } from "resend";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
@@ -205,7 +206,7 @@ function buildItemsTable(items: OrderItemDetail[]): string {
 }
 
 function buildOrderCta(payload: OrderNotificationPayload): string {
-  const baseUrl = process.env.NEXTAUTH_URL ?? appBaseUrl();
+  const baseUrl = addressFor(payload.churchSlug, process.env.NEXTAUTH_URL ?? appBaseUrl());
   const orderUrl = `${baseUrl}/${payload.churchSlug}/order/${payload.orderId}`;
   return `
     <div style="text-align: center; margin-top: 20px;">

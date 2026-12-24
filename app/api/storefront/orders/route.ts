@@ -6,6 +6,7 @@ import {
   createStorefrontOrder,
 } from "@/lib/orders/create-storefront-order";
 import { setOrderPass } from "@/lib/orders/guest-pass";
+import { onOwnHost } from "@/lib/platform/church-host";
 import { type NextRequest, NextResponse } from "next/server";
 
 interface OrderRequestBody {
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
     _bypassTenancyCheck: true,
   });
 
-  if (!church) {
+  if (!church || !onOwnHost(req.headers, churchSlug)) {
     return NextResponse.json({ error: "Church not found" }, { status: 404 });
   }
 

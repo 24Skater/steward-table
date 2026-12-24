@@ -144,7 +144,7 @@ describe("a visitor who is not signed in", () => {
       mocks.session = null;
       const location = new URL((await send(url)).headers.get("location") ?? "");
       expect(location.pathname).toBe("/auth/sign-in");
-      expect(location.searchParams.get("callbackUrl")).toBe(`http://localhost:3000${url}`);
+      expect(location.searchParams.get("callbackUrl")).toBe(url);
     },
   );
 });
