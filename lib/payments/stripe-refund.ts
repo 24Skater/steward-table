@@ -51,13 +51,11 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
   if (!order || !payment?.externalId) return;
   if (payment.method !== "STRIPE_CARD" && payment.method !== "STRIPE_OTHER") return;
 
-  const amount = payment.amount - order.refunds.reduce((sum, r) => sum + r.amount, 0);
-  if (amount <= 0) return;
-
   const stripe = await getStripeForChurch(order.churchId);
   if (!stripe) throw new Error("Stripe is not configured for this church");
 
-  const externalId = await refundAtStripe(stripe, payment.id, payment.externalId, amount);
+  const refund = await refundAtStripe(stripe, payment.id, payment.externalId);
+  const unrecorded = payment.amount - order.refunds.reduce((sum, r) => sum + r.amount, 0);
   const recorded = await db.$transaction(async (tx) => {
     const { count } = await tx.payment.updateMany({
       where: { id: payment.id, status: "CAPTURED" },
@@ -68,10 +66,10 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
       data: {
         orderId,
         paymentId: payment.id,
-        amount,
+        amount: refund?.amount ?? unrecorded,
         reason: "Order canceled — automatic refund",
         status: "COMPLETED",
-        externalId,
+        externalId: refund?.id ?? null,
       },
     });
     return true;
@@ -79,19 +77,18 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
   if (recorded) await sendOrderNotification(orderId, "PAYMENT_REFUNDED");
 }
 
-/** The refund's id, or null when Stripe no longer says which refund it was. */
+/** Null when Stripe says it is all refunded already and no longer which refund did it. */
 async function refundAtStripe(
   stripe: Stripe,
   paymentId: string,
   paymentIntent: string,
-  amount: number,
-): Promise<string | null> {
+): Promise<Stripe.Refund | null> {
   try {
-    const refund = await stripe.refunds.create(
-      { payment_intent: paymentIntent, amount },
-      { idempotencyKey: `order-refund-${paymentId}-${amount}` },
+    // No amount: Stripe returns what is left, after anything refunded in its dashboard.
+    return await stripe.refunds.create(
+      { payment_intent: paymentIntent },
+      { idempotencyKey: `order-refund-${paymentId}` },
     );
-    return refund.id;
   } catch (err) {
     // An earlier try went through, longer ago than Stripe remembers the key.
     if ((err as { code?: string }).code === "charge_already_refunded") return null;

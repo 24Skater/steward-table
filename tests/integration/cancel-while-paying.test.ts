@@ -36,15 +36,17 @@ vi.mock("@/lib/stripe/client", () => ({
 
 const ROUNDS = 15;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-/** The queued side effects are not awaited by the request that queues them. */
-const settle = () => pause(500);
+// The queued side effects are not awaited by the request that queues them: wait for what they do.
+const eventually = (check: () => unknown) => vi.waitFor(check, { timeout: 10_000, interval: 25 });
 
 async function refundAtStripe(
-  body: { payment_intent: string; amount: number },
+  body: { payment_intent: string; amount?: number },
   options?: { idempotencyKey?: string },
 ) {
   const key = options?.idempotencyKey ?? `none-${Math.random()}`;
-  const made = stripe.refunds.get(key) ?? { id: `re_${stripe.refunds.size + 1}`, ...body };
+  // With no amount, Stripe gives back whatever is left of the charge.
+  const id = `re_${stripe.refunds.size + 1}`;
+  const made = stripe.refunds.get(key) ?? { id, amount: 1000, ...body };
   stripe.refunds.set(key, made);
   return made;
 }
@@ -60,7 +62,6 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
     church = await makeChurch();
   });
   afterAll(async () => {
-    await settle();
     await raw.refund.deleteMany({ where: { order: { churchId: church.churchId } } });
     await cleanUp();
   });
@@ -130,9 +131,8 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
 
     for (let i = 0; i < 3; i++) expect((await paid(order.orderId)).status).toBe(200);
 
-    await settle();
     await expectRefundedOnce(order.orderId);
-    expect(toldOfRefund(order.orderId)).toHaveLength(1);
+    await eventually(() => expect(toldOfRefund(order.orderId)).toHaveLength(1));
   });
 
   it.each([
@@ -160,6 +160,22 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
     if (first.status !== 200) expect((await paid(order.orderId)).status).toBe(200);
 
     await expectRefundedOnce(order.orderId);
+  });
+
+  it("gives back what is left when part was already refunded in Stripe", async () => {
+    const order = await placed();
+    await guestCancel(order);
+    // $6 of the $10 was refunded by hand in the Stripe dashboard.
+    stripe.create.mockImplementationOnce(async () => ({ id: "re_rest", amount: 400 }));
+
+    expect((await paid(order.orderId)).status).toBe(200);
+
+    const after = await row(order.orderId);
+    expect(after.refunds.map((r) => [r.amount, r.externalId])).toEqual([[400, "re_rest"]]);
+    expect(stripe.create).toHaveBeenCalledWith(
+      { payment_intent: `pi_${order.orderId}` },
+      { idempotencyKey: `order-refund-${after.payments[0]?.id}` },
+    );
   });
 
   it("refunds a card that was declined first and then went through", async () => {
@@ -200,18 +216,21 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
     for (let i = 0; i < ROUNDS; i++) {
       const order = await placed();
       // Spread the cancel across the whole of the webhook's work.
+      // The first round cancels before paying, so that at least one cancel wins on any machine.
+      const early = i === 0 ? await guestCancel(order) : null;
       const [canceled, notified] = await Promise.all([
-        pause((i % 15) * 2).then(() => guestCancel(order)),
+        early ?? pause((i % 15) * 2).then(() => guestCancel(order)),
         paid(order.orderId),
       ]);
       expect(notified.status).toBe(200);
       expect([200, 409]).toContain(canceled.status);
-      await pause(30);
 
-      const after = await row(order.orderId);
       if (canceled.status === 200) {
         canceledRounds++;
-        await expectRefundedOnce(order.orderId);
+        await eventually(() => expectRefundedOnce(order.orderId));
+      }
+      const after = await row(order.orderId);
+      if (canceled.status === 200) {
         expect(after.events.map((e) => e.toStatus)).not.toContain("CONFIRMED");
       } else {
         expect(after.status).toBe("CONFIRMED");

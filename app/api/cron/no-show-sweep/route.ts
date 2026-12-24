@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { retryRefunds } from "@/lib/payments/retry-refunds";
 import { type NextRequest, NextResponse } from "next/server";
 
 // Canceling refunds the customer: an order left this long may well have been collected.
@@ -24,10 +25,6 @@ export async function GET(req: NextRequest) {
     select: { churchId: true, noShowTimeoutHours: true },
     _bypassTenancyCheck: true,
   })) as Array<{ churchId: string; noShowTimeoutHours: number }>;
-
-  if (settings.length === 0) {
-    return NextResponse.json({ swept: 0, skipped: 0, errors: 0 });
-  }
 
   const now = Date.now();
   const oldest = new Date(now - NO_SHOW_SWEEP_MAX_WAIT_DAYS * 24 * 60 * 60 * 1000);
@@ -75,5 +72,5 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({ swept, skipped, errors });
+  return NextResponse.json({ swept, skipped, errors, ...(await retryRefunds()) });
 }
