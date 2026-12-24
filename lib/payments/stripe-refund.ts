@@ -35,7 +35,8 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
         take: 1,
       },
       refunds: {
-        where: { status: "COMPLETED" },
+        // PENDING too: an unconfirmed staff refund keeps its own record of that money.
+        where: { status: { in: ["COMPLETED", "PENDING"] } },
         select: { id: true, amount: true },
       },
     },
@@ -62,11 +63,13 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
       data: { status: "REFUNDED" },
     });
     if (count === 0) return false;
+    const amount = refund?.amount ?? unrecorded;
+    if (amount <= 0) return true;
     await tx.refund.create({
       data: {
         orderId,
         paymentId: payment.id,
-        amount: refund?.amount ?? unrecorded,
+        amount,
         reason: "Order canceled — automatic refund",
         status: "COMPLETED",
         externalId: refund?.id ?? null,

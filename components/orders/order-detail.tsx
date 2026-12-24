@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { RefundSummary } from "@/lib/payments/refund-summary";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -80,6 +81,8 @@ export interface OrderDetailData {
   events: OrderEventData[];
   deliveryInfo: DeliveryInfoData | null;
   currentDriverId?: string | null;
+  paid: boolean;
+  refunds: RefundSummary;
 }
 
 export interface AuditLogEntry {
@@ -161,7 +164,9 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
   const nextStep = getNextStep(order.status, order.fulfillment);
   const displayTime = order.scheduledFor ?? order.createdAt;
 
-  const canRefund = order.status === "COMPLETED";
+  const { refunded, recorded, left, pending, refused } = order.refunds;
+  const refundable = order.status === "COMPLETED" || (order.status === "REFUNDED" && order.paid);
+  const canRefund = refundable && left > 0 && !pending;
 
   async function handleNextStep() {
     if (!nextStep || inFlight) return;
@@ -178,7 +183,7 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
     }
   }
 
-  async function handleRefund() {
+  async function handleRefund(retryRefundId?: string) {
     if (refundInFlight) return;
     setRefundInFlight(true);
     setRefundError(null);
@@ -186,18 +191,28 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
       const res = await fetch(`/api/orders/${order.id}/refund`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refundAll: true, reason: refundReason || undefined }),
+        body: JSON.stringify(
+          retryRefundId
+            ? { retryRefundId }
+            : {
+                refundAll: true,
+                expectedRefundedCents: recorded,
+                reason: refundReason || undefined,
+              },
+        ),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setRefundError(data.error ?? "Refund failed");
+        setRefundError(data.error ?? "The refund failed. Reload the page and check.");
         setRefundInFlight(false);
+        router.refresh();
         return;
       }
       setRefundOpen(false);
+      setRefundInFlight(false);
       router.refresh();
     } catch {
-      setRefundError("Network error — please try again");
+      setRefundError("No answer from the server. Reload the page before trying again.");
       setRefundInFlight(false);
     }
   }
@@ -355,6 +370,45 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
               </div>
             </Card>
 
+            {(refunded > 0 || pending || refused !== null) && (
+              <Card>
+                <SectionHeading>Refunds</SectionHeading>
+                <div className="flex flex-col gap-2 text-sm text-slate-700">
+                  <p className="tabular-nums">
+                    Refunded {formatPrice(refunded)}. Left to refund {formatPrice(left)}.
+                  </p>
+                  {pending && (
+                    <>
+                      <p>
+                        A refund of {formatPrice(pending.amount)} is not confirmed by Stripe. Trying
+                        again cannot send it twice.
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="self-start"
+                        disabled={refundInFlight}
+                        onClick={() => handleRefund(pending.id)}
+                      >
+                        {refundInFlight ? "Processing…" : "Try the refund again"}
+                      </Button>
+                    </>
+                  )}
+                  {refused !== null && (
+                    <p className="text-red-700">
+                      Stripe refused the last refund of {formatPrice(refused)}. That money was not
+                      sent. Check your Stripe account, then issue the refund again.
+                    </p>
+                  )}
+                  {refundError && !refundOpen && (
+                    <p className="text-red-600" role="alert">
+                      {refundError}
+                    </p>
+                  )}
+                </div>
+              </Card>
+            )}
+
             {/* Customer note */}
             {order.notes && (
               <Card>
@@ -453,14 +507,13 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
       <Dialog open={refundOpen} onOpenChange={setRefundOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Issue full refund — Order #{order.number}</DialogTitle>
+            <DialogTitle>Issue refund — Order #{order.number}</DialogTitle>
           </DialogHeader>
 
           <div className="flex flex-col gap-4 py-2">
             <p className="text-sm text-slate-600">
-              This will refund the full amount of{" "}
-              <span className="font-medium tabular-nums">{formatPrice(order.total)}</span> to the
-              customer. This action cannot be undone.
+              This will refund <span className="font-medium tabular-nums">{formatPrice(left)}</span>{" "}
+              to the customer. This action cannot be undone.
             </p>
 
             <div className="flex flex-col gap-1.5">
@@ -496,7 +549,7 @@ export function OrderDetail({ order, auditLogs, drivers }: OrderDetailProps) {
             <Button
               size="sm"
               variant="destructive"
-              onClick={handleRefund}
+              onClick={() => handleRefund()}
               disabled={refundInFlight}
             >
               {refundInFlight ? "Processing…" : "Confirm refund"}

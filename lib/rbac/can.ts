@@ -337,3 +337,9 @@ async function resolvePermission(
       return deny(`Unknown action: ${action}`);
   }
 }
+
+/** The permission needed to move an order to this status. */
+export function statusAction(to: string): "order.cancel" | "order.refund" | "order.update" {
+  if (to === "CANCELED") return "order.cancel";
+  return to === "REFUNDED" ? "order.refund" : "order.update";
+}
