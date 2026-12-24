@@ -19,6 +19,8 @@ const TIMEZONES = [
 
 interface ChurchSettingsFormProps {
   rootDomain: string;
+  /** Set where each church has its own host, which the address then names. */
+  ownHost?: string | null;
   slugLocked: boolean;
   church: {
     id: string;
@@ -42,6 +44,7 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 
 export function ChurchSettingsForm({
   rootDomain,
+  ownHost,
   slugLocked,
   church,
   settings,
@@ -189,9 +192,17 @@ export function ChurchSettingsForm({
             Your web address was chosen at signup and cannot be changed here.
           </p>
         )}
+        {ownHost && !slugLocked && (
+          <p className="text-xs text-amber-700">
+            This address is part of your web address. Changing it breaks your Stripe webhook and the
+            links you have already sent.
+          </p>
+        )}
         <p className="text-xs text-slate-500">
           Your storefront URL:{" "}
-          <span className="font-mono">{slug ? tenantHost(slug, rootDomain) : "…"}</span>
+          <span className="font-mono break-all">
+            {ownHost ? `${ownHost}/${slug}` : slug ? tenantHost(slug, rootDomain) : "…"}
+          </span>
         </p>
       </div>
 

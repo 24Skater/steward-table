@@ -4,6 +4,7 @@
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { churchHostsOn } from "@/lib/platform/church-host";
 import type { NextResponse } from "next/server";
 
 // The longest self-cancel window a church can set.
@@ -26,7 +27,7 @@ export function setOrderPass(res: NextResponse, orderId: string): void {
     path: "/",
     maxAge: LIFETIME_SECONDS,
     // A secure cookie would be dropped on an install served over plain http.
-    secure: process.env.NEXTAUTH_URL?.startsWith("https:") ?? false,
+    secure: churchHostsOn() || (process.env.NEXTAUTH_URL?.startsWith("https:") ?? false),
   });
 }
 

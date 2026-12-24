@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { appBaseUrl, storefrontUrl } from "@/lib/platform-domain";
+import { addressFor } from "@/lib/platform/church-host";
 import { can } from "@/lib/rbac/can";
 import type { Route } from "next";
 import Link from "next/link";
@@ -88,7 +89,7 @@ export default async function SettingsRoute() {
 
   if (!church) redirect("/auth/sign-in");
 
-  const appUrl = appBaseUrl();
+  const appUrl = addressFor(church.slug, appBaseUrl());
   const webhookUrl = `${appUrl}/api/webhooks/stripe`;
   const storefront = storefrontUrl(church.slug);
 

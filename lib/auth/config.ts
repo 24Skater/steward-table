@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { sendWelcomeEmail } from "@/lib/notifications/email";
 import { defaultSenderAddress } from "@/lib/platform-domain";
+import { churchHostsOn, slugFromHost } from "@/lib/platform/church-host";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import type { NextAuthConfig } from "next-auth";
@@ -21,6 +22,21 @@ const credentialsSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
 });
+
+/**
+ * On a church's own host a session carries only that church, so nothing signed
+ * in there can reach another. The middleware has no `headers()` and gets none;
+ * it asks about the host's church itself.
+ */
+async function hostChurchOnly() {
+  if (!churchHostsOn()) return {};
+  try {
+    const { headers } = await import("next/headers");
+    return { church: { slug: slugFromHost(await headers()) ?? "" } };
+  } catch {
+    return { church: { slug: "" } };
+  }
+}
 
 const credentialsProvider = Credentials({
   name: "credentials",
@@ -120,6 +136,7 @@ export const authConfig: NextAuthConfig = {
           userId,
           status: "ACTIVE",
           churchId: { not: undefined },
+          ...(await hostChurchOnly()),
         },
         select: {
           id: true,
@@ -160,9 +177,13 @@ export const authConfig: NextAuthConfig = {
       return true;
     },
     async redirect({ url, baseUrl }) {
-      if (url.startsWith("/")) return `${baseUrl}${url}`;
-      if (url.startsWith(baseUrl)) return url;
-      return baseUrl;
+      // Compared by origin: "https://ours.test.evil.test" starts with ours.
+      try {
+        const target = new URL(url, baseUrl);
+        return target.origin === new URL(baseUrl).origin ? target.toString() : baseUrl;
+      } catch {
+        return baseUrl;
+      }
     },
   },
   pages: {

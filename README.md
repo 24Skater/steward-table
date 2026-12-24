@@ -141,6 +141,10 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Set `NEXTAUTH_URL` to the app's public address.** Without it (or `AUTH_URL`),
+  a production server no longer emails sign-in links: a forged request could
+  point them at another site. Other ways of signing in are unaffected. This does
+  not apply with `PLATFORM_CHURCH_HOST`.
 - **Before upgrading, mark every collected order as picked up.** Open Orders, choose
   All, and look for orders still waiting for pickup. The no-show sweep did not work in
   earlier versions. Its first run cancels, **and refunds**, every order from the last 7
@@ -304,9 +308,10 @@ whether the app works.
 | --- | :--: | --- | --- |
 | `DATABASE_URL` | yes | — | PostgreSQL 16 connection string |
 | `NEXTAUTH_SECRET` | yes | — | Session signing key — `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | yes | — | The app's own public URL |
+| `NEXTAUTH_URL` | yes, unless `PLATFORM_CHURCH_HOST` is set | — | The app's own public URL |
 | `PLATFORM_ROOT_DOMAIN` | in production | `localhost:3000` | Root domain for app and storefront hosts and email senders |
 | `APP_URL` | no | derived from the root domain | Overrides the app's base URL, for previews and tunnels |
+| `PLATFORM_CHURCH_HOST` | no | unset | One hostname per church, e.g. `{slug}-table.example.org`. See [a host for each church](docs/MULTI-TENANCY.md#a-host-for-each-church) |
 | `CRON_SECRET` | for scheduled jobs | — | Bearer token for `/api/cron/no-show-sweep`, which refuses every call without it |
 | `AUTH_TRUST_HOST` | on CI | `true` | Required behind a proxy and on CI runners |
 | `ENCRYPTION_KEY` | for Stripe | — | AES-256-GCM key for stored church API keys |

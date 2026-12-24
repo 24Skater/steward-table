@@ -11,6 +11,8 @@ export default defineConfig({
     hookTimeout: 30_000,
     setupFiles: ["./tests/setup.ts"],
     // Playwright owns tests/e2e (run via `playwright test`); keep them out of vitest.
+    // So that a test can stand in the request Auth.js reads its headers from.
+    server: { deps: { inline: ["next-auth"] } },
     exclude: [...configDefaults.exclude, "tests/e2e/**"],
     coverage: {
       provider: "v8",
