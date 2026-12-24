@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { mayActOnOrder, orderPassName } from "@/lib/orders/guest-pass";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
-import { getStripeForChurch } from "@/lib/stripe/client";
+import { closePaymentPage } from "@/lib/payments/close-payment-page";
 import { type NextRequest, NextResponse } from "next/server";
 
 // Per STATE_MACHINE §8: customers can only self-cancel DRAFT or SUBMITTED orders
@@ -12,22 +12,6 @@ type CancelableStatus = (typeof CANCELABLE_STATUSES)[number];
 
 function isCancelable(status: string): status is CancelableStatus {
   return (CANCELABLE_STATUSES as readonly string[]).includes(status);
-}
-
-/** So that a canceled order cannot still be paid for. If it already was, the webhook refunds. */
-async function closePaymentPage(orderId: string, churchId: string): Promise<void> {
-  try {
-    const payment = await db.payment.findFirst({
-      where: { orderId, method: "STRIPE_CARD", status: { in: ["PENDING", "FAILED"] } },
-      select: { metadata: true },
-    });
-    const sessionId = (payment?.metadata as { checkoutSessionId?: string } | null)
-      ?.checkoutSessionId;
-    if (!sessionId) return;
-    await (await getStripeForChurch(churchId))?.checkout.sessions.expire(sessionId);
-  } catch (err) {
-    console.warn("[cancel] could not close the payment page", { orderId, err });
-  }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {

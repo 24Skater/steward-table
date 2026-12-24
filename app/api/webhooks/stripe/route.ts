@@ -111,6 +111,9 @@ async function handleCheckoutCompleted(
   session: Stripe.Checkout.Session,
   orderId: string,
 ): Promise<void> {
+  // A payment that settles later: nothing has been paid yet.
+  if (session.payment_status === "unpaid") return;
+
   // FAILED too: a card can be declined and then go through on the same payment page.
   await db.payment.updateMany({
     where: { orderId, method: "STRIPE_CARD", status: { in: ["PENDING", "FAILED"] } },
