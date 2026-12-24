@@ -95,6 +95,20 @@ describe.skipIf(!process.env.DATABASE_URL)("who sees a customer's details", () =
     });
   });
 
+  it.each([
+    [["COOK"], "/kitchen"],
+    [["DRIVER"], "/d"],
+    [["VIEWER"], "/reports"],
+    [["VIEWER", "DRIVER"], "/d"],
+    [["DRIVER", "COOK"], "/kitchen"],
+  ] satisfies [Role[], string][])("sends %j from the orders list to %s", async (roles, home) => {
+    const userId = (await makeUser("several")).id;
+    await raw.membership.create({ data: { userId, churchId: church.churchId, roles } });
+    mocks.session = await sessionFor(userId);
+    const opened = OrdersPage({ searchParams: Promise.resolve({}) });
+    await expect(opened).rejects.toThrow(new RegExp(`^redirect:${home}$`));
+  });
+
   const apis: [string, () => Promise<Response>][] = [
     ["the customer list", () => customers(request("/api/customers"))],
     ["phone lookup", () => lookup(request("/api/customers/lookup?phone=5550100555"))],

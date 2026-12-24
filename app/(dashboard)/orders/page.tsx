@@ -32,7 +32,11 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
   if (!activeMembership) {
     redirect("/auth/sign-in");
   }
-  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) {
+    // Never "/": it leads to sign-in, which sends somebody signed in back here.
+    const { roles } = activeMembership;
+    redirect(roles.includes("COOK") ? "/kitchen" : roles.includes("DRIVER") ? "/d" : "/reports");
+  }
 
   const { churchId } = activeMembership;
 
