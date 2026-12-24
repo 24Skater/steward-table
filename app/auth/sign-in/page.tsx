@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { auth, signIn } from "@/lib/auth";
+import { safePath } from "@/lib/auth/safe-path";
 import { isLocalPasswordLoginAllowed, isSsoConfigured, ssoButtonLabel } from "@/lib/auth/sso";
 import type { Route } from "next";
 import { AuthError } from "next-auth";
@@ -19,7 +20,7 @@ export default async function SignInPage({
   const session = await auth();
   const { callbackUrl, error } = await searchParams;
 
-  const destination = (callbackUrl ?? DEFAULT_REDIRECT) as Route;
+  const destination = safePath(callbackUrl, DEFAULT_REDIRECT) as Route;
 
   if (session?.user?.id) {
     redirect(destination);

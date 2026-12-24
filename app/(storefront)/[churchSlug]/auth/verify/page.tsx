@@ -4,6 +4,7 @@ import {
   linkCustomerToUser,
   verifyMagicLinkToken,
 } from "@/lib/auth/create-phone-session";
+import { safePath } from "@/lib/auth/safe-path";
 import { db } from "@/lib/db";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -22,7 +23,7 @@ export default async function MagicLinkVerifyPage({ params, searchParams }: Veri
   const { churchSlug } = await params;
   const { token, phone, orderId, next } = await searchParams;
 
-  const fallback = next ?? "/";
+  const fallback = safePath(next, "/");
 
   if (!token || !phone) {
     return <ErrorPage message="Invalid or expired link." backUrl={fallback} />;

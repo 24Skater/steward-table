@@ -129,10 +129,8 @@ async function gateSession(
     if (gate === "session-optional") return NextResponse.next();
 
     const signInUrl = new URL("/auth/sign-in", base);
-    signInUrl.searchParams.set(
-      "callbackUrl",
-      church ? `${pathname}${req.nextUrl.search}` : req.url,
-    );
+    // A path, which is all the sign-in page accepts.
+    signInUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
     return NextResponse.redirect(signInUrl);
   }
 

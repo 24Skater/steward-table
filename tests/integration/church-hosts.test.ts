@@ -367,7 +367,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
       }
       const res = await visit("church.test", "/orders");
       expect(res.headers.get("location")).toBe(
-        `${INSIDE}/auth/sign-in?callbackUrl=${encodeURIComponent(`${INSIDE}/orders`)}`,
+        `${INSIDE}/auth/sign-in?callbackUrl=${encodeURIComponent("/orders")}`,
       );
     });
 
