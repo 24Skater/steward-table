@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { PaidOrderRedirect } from "@/components/storefront/paid-order-redirect";
 
 export default async function CheckoutSuccessPage({
   params,
@@ -12,7 +12,7 @@ export default async function CheckoutSuccessPage({
 
   // Redirect to the order status page so the customer can track their order
   if (orderId) {
-    redirect(`/${churchSlug}/order/${orderId}`);
+    return <PaidOrderRedirect href={`/${churchSlug}/order/${orderId}`} />;
   }
 
   // Fallback if orderId is missing (should not happen in normal flow)
