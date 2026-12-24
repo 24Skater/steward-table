@@ -4,6 +4,7 @@ import { POST as bulkStatus } from "@/app/api/orders/bulk-status/route";
 import { sendOrderNotification } from "@/lib/notifications/email";
 import { refundBeforeMarking } from "@/lib/payments/refund-before-marking";
 import { retryRefunds } from "@/lib/payments/retry-refunds";
+import { settleRefund } from "@/lib/payments/staff-refund";
 import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 import type { OrderStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -711,6 +712,49 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
     expect(await statuses(id)).toEqual(["FAILED", "COMPLETED"]);
     expect(await atStripe(id)).toEqual([1000]);
     expect(emails(id)).toBe(1);
+  });
+
+  it("sends no second email when the automatic refund finishes at the same moment", async () => {
+    const { id, refundId } = await unanswered(1000);
+    let retry: Promise<unknown> | undefined;
+    // The automatic refund's transaction, still open while "Try again" records its answer.
+    await raw.$transaction(async (tx) => {
+      await tx.payment.updateMany({ where: { orderId: id }, data: { status: "REFUNDED" } });
+      retry = settleRefund(refundId);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    await retry;
+
+    expect((await row(id)).refunds.map((r) => r.status)).toEqual(["COMPLETED"]);
+    expect(emails(id)).toBe(0);
+  });
+
+  it("leaves completed orders alone that still hold money or were settled long ago", async () => {
+    const [setAside, second, old] = [await paid(), await paid(), await paid()];
+    const back = (ago: number) => ({
+      status: "REFUNDED" as const,
+      updatedAt: new Date(Date.now() - ago),
+    });
+    const [tenMinutes, eightDays] = [10 * 60 * 1000, 8 * 24 * 60 * 60 * 1000];
+    await raw.payment.updateMany({
+      where: { orderId: setAside },
+      data: { ...back(tenMinutes), status: "PARTIALLY_REFUNDED" },
+    });
+    await raw.payment.updateMany({ where: { orderId: second }, data: back(tenMinutes) });
+    await raw.payment.create({
+      data: {
+        orderId: second,
+        method: "CASH",
+        status: "CAPTURED",
+        amount: 500,
+        currency: "USD",
+      },
+    });
+    await raw.payment.updateMany({ where: { orderId: old }, data: back(eightDays) });
+
+    await retryRefunds();
+
+    for (const id of [setAside, second, old]) expect((await row(id)).status).toBe("COMPLETED");
   });
 
   it("marks a completed order refunded when its payment already is, without an email", async () => {

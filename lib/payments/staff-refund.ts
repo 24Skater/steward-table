@@ -292,6 +292,8 @@ async function complete(orderId: string, refundId: string, externalId: string | 
       data: { status: "COMPLETED", externalId },
     });
     if (count === 0) return null;
+    // Wait for an automatic refund that is finishing, or both would email the customer.
+    await tx.$queryRaw`SELECT p.id FROM payments p JOIN refunds r ON r."paymentId" = p.id WHERE r.id = ${refundId} FOR UPDATE OF p`;
     const row = await tx.refund.findUniqueOrThrow({
       where: { id: refundId },
       include: { payment: true, order: { select: { total: true } } },
