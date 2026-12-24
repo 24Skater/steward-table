@@ -170,6 +170,22 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   `checkout.session.completed` event from the Stripe dashboard, which offers this for 15
   days: the order then goes **straight to the kitchen**. Otherwise refund it in the
   Stripe dashboard, because the app cannot refund these orders.
+- **Canceled orders that were charged.** A guest who canceled while paying could be
+  charged and not refunded. Find them:
+
+  ```sql
+  SELECT c.name, o.number, o."createdAt", p.amount
+  FROM orders o
+  JOIN payments p ON p."orderId" = o.id
+  JOIN churches c ON c.id = o."churchId"
+  WHERE o.status = 'CANCELED' AND p.status = 'CAPTURED'
+    AND p.method IN ('STRIPE_CARD', 'STRIPE_OTHER');
+  ```
+
+  Check each in Stripe first. For one not yet refunded, resend its
+  `checkout.session.completed` event (Stripe offers this for 15 days) and the app
+  refunds it and emails the customer; after that, refund it in the Stripe dashboard.
+  From now on such a payment is refunded without anyone doing anything.
 - **Unfinished guest orders.** Guest orders that showed an error were still saved,
   as `DRAFT` orders with no captured payment. They never reached the kitchen.
 - **Old invitations.** Invitation emails sent before this version link to a page

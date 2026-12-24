@@ -50,6 +50,8 @@ async function handleStatusChange(
     await transition(orderId, targetStatus as OrderStatus, {
       actorId: session.user.id,
       queue: effectQueue,
+      // Who may cancel depends on the status that was checked above.
+      ...(targetStatus === "CANCELED" && { onlyFrom: [order.status] }),
     });
 
     // Auto-advance terminal pickup/delivery states to COMPLETED

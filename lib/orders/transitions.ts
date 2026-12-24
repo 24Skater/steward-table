@@ -11,6 +11,15 @@ export class InvalidTransitionError extends Error {
   }
 }
 
+/** Someone else moved the order first, or it is past the step this request was for. */
+export class OrderChangedError extends InvalidTransitionError {
+  constructor(from: OrderStatus, to: OrderStatus) {
+    super(from, to);
+    this.message = "This order changed in the meantime. Reload the page and try again.";
+    this.name = "OrderChangedError";
+  }
+}
+
 // Side effects are typed and queued post-commit via a SideEffectQueue interface.
 // The queue itself is stubbed — wire up a real background job system (e.g., BullMQ or Trigger.dev)
 // when ready to implement notifications and inventory moves.
@@ -59,6 +68,8 @@ export interface TransitionOptions {
   reason?: string;
   metadata?: Record<string, unknown>;
   queue?: SideEffectQueue;
+  /** Refuse unless the order is in one of these when it is written. */
+  onlyFrom?: readonly OrderStatus[];
 }
 
 // All valid (from → to) edges
@@ -100,6 +111,10 @@ function getSideEffects(from: OrderStatus, to: OrderStatus, orderId: string): Si
   });
 
   switch (`${from}->${to}` as TransitionEdge) {
+    // A payment can be captured while the order is still a draft.
+    case "DRAFT->CANCELED":
+      return [key("stripe.refund")];
+
     case "DRAFT->SUBMITTED":
       return [
         key("email.order_confirmation"),
@@ -156,12 +171,44 @@ function getSideEffects(from: OrderStatus, to: OrderStatus, orderId: string): Si
   }
 }
 
+/** False when the order no longer had the status it was read with. */
+function writeStatus(
+  order: { id: string; churchId: string; status: OrderStatus },
+  to: OrderStatus,
+  opts: TransitionOptions,
+): Promise<boolean> {
+  const { id: orderId, churchId, status: from } = order;
+  return db.$transaction(async (tx) => {
+    // IMPORTANT: This is the ONLY place Order.status is written.
+    // Do not call prisma.order.update({ data: { status } }) anywhere else.
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, churchId, status: from },
+      data: { status: to },
+    });
+    if (count === 0) return false;
+
+    await tx.orderEvent.create({
+      data: {
+        orderId,
+        actorId: opts.actorId,
+        fromStatus: from,
+        toStatus: to,
+        reason: opts.reason,
+        metadata: opts.metadata ? (opts.metadata as unknown as Prisma.InputJsonValue) : undefined,
+      },
+    });
+    return true;
+  });
+}
+
 /**
  * The ONLY function that may write Order.status.
  * Direct `prisma.order.update({ data: { status: ... } })` calls anywhere else in the codebase are forbidden.
  *
  * Idempotent: re-applying the same transition is a safe no-op (returns current order).
  * Atomic: status update + OrderEvent written in one Prisma transaction.
+ * The write only happens if the status is still the one that was checked, so of two
+ * competing requests one wins and the other gets OrderChangedError and no side effects.
  * Side effects are declared as a typed list and enqueued post-commit via SideEffectQueue.
  */
 export async function transition(
@@ -192,6 +239,10 @@ export async function transition(
     return { orderId, from, to, effects: [] };
   }
 
+  if (opts.onlyFrom && !opts.onlyFrom.includes(from)) {
+    throw new OrderChangedError(from, to);
+  }
+
   const edge = `${from}->${to}` as TransitionEdge;
   if (!VALID_TRANSITIONS.has(edge)) {
     throw new InvalidTransitionError(from, to);
@@ -199,26 +250,15 @@ export async function transition(
 
   const effects = getSideEffects(from, to, orderId);
 
-  // Atomic: update status + write OrderEvent in one transaction
-  await db.$transaction(async (tx) => {
-    // IMPORTANT: This is the ONLY place Order.status is written.
-    // Do not call prisma.order.update({ data: { status } }) anywhere else.
-    await tx.order.update({
-      where: { id: orderId },
-      data: { status: to },
+  if (!(await writeStatus(order, to, opts))) {
+    const now = await db.order.findFirst({
+      where: { id: orderId, churchId: order.churchId },
+      select: { status: true },
     });
-
-    await tx.orderEvent.create({
-      data: {
-        orderId,
-        actorId: opts.actorId,
-        fromStatus: from,
-        toStatus: to,
-        reason: opts.reason,
-        metadata: opts.metadata ? (opts.metadata as unknown as Prisma.InputJsonValue) : undefined,
-      },
-    });
-  });
+    // Another copy of this same request got there first.
+    if (now?.status === to) return { orderId, from: to, to, effects: [] };
+    throw new OrderChangedError(now?.status ?? from, to);
+  }
 
   // Enqueue side effects post-commit (non-blocking; queue is responsible for retries)
   await Promise.allSettled(effects.map((e) => queue.enqueue(e)));

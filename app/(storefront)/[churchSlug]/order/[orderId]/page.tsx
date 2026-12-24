@@ -77,6 +77,7 @@ export default async function OrderStatusPage({ params }: OrderStatusPageProps) 
       notes: true,
       createdAt: true,
       customer: { select: { phone: true, userId: true } },
+      payments: { where: { status: "REFUNDED" }, select: { id: true } },
       items: {
         select: {
           itemName: true,
@@ -123,6 +124,11 @@ export default async function OrderStatusPage({ params }: OrderStatusPageProps) 
         <CheckCircle2 className="mb-3 h-12 w-12 text-emerald-500" />
         <h1 className="text-2xl font-bold text-slate-800">Order #{order.number}</h1>
         <p className="mt-1 text-slate-500">{statusLabel}</p>
+        {order.payments.length > 0 && (
+          <p className="mt-1 text-sm text-slate-600">
+            Your payment has been refunded. It can take a few days to show on your statement.
+          </p>
+        )}
       </div>
 
       <OrderProgress status={order.status} fulfillment={order.fulfillment} />

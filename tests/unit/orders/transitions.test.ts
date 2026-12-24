@@ -18,7 +18,7 @@ vi.mock("@/lib/db", () => ({
     },
     $transaction: vi.fn((callback: (tx: unknown) => Promise<void>) =>
       callback({
-        order: { update: vi.fn().mockResolvedValue({}) },
+        order: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
         orderEvent: { create: vi.fn().mockResolvedValue({}) },
       }),
     ),

@@ -312,6 +312,12 @@ export async function POST(req: NextRequest) {
     cancel_url: `${baseUrl}/${churchSlug}/checkout/cancel?orderId=${orderId}`,
   });
 
+  // Kept so that canceling the order can close this payment page.
+  await db.payment.updateMany({
+    where: { orderId },
+    data: { metadata: { checkoutSessionId: session.id } },
+  });
+
   const res = NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });
   setOrderPass(res, orderId);
   return res;

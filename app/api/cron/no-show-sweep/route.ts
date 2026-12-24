@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
-import { transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { type NextRequest, NextResponse } from "next/server";
 
 // Canceling refunds the customer: an order left this long may well have been collected.
@@ -60,8 +60,9 @@ export async function GET(req: NextRequest) {
               queue: effectQueue,
             });
             swept++;
-          } catch {
-            errors++;
+          } catch (err) {
+            // Collected or closed since the list was read: nothing to sweep.
+            if (!(err instanceof InvalidTransitionError)) errors++;
           }
         }),
       );
