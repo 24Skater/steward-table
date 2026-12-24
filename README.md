@@ -186,6 +186,9 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   `checkout.session.completed` event (Stripe offers this for 15 days) and the app
   refunds it and emails the customer; after that, refund it in the Stripe dashboard.
   From now on such a payment is refunded without anyone doing anything.
+- **Check who your owners are.** Administrators could give anyone, themselves included,
+  the Owner role. Open the Team page and remove it from anyone who should not have it.
+  Only an owner can now give or take it away.
 - **Unfinished guest orders.** Guest orders that showed an error were still saved,
   as `DRAFT` orders with no captured payment. They never reached the kitchen.
 - **Old invitations.** Invitation emails sent before this version link to a page
