@@ -109,7 +109,10 @@ describe.skipIf(!process.env.DATABASE_URL)("no-show sweep", () => {
   );
 
   /** A card order canceled `ago` milliseconds back and still not refunded. */
-  async function unrefunded(ago: number, over: { status?: "REFUNDED"; method?: "CASH" } = {}) {
+  async function unrefunded(
+    ago: number,
+    over: { status?: "REFUNDED" | "COMPLETED"; method?: "CASH" } = {},
+  ) {
     const status = over.status ?? "CANCELED";
     const order = await raw.order.create({
       data: {
@@ -156,6 +159,8 @@ describe.skipIf(!process.env.DATABASE_URL)("no-show sweep", () => {
     const refunded = await unrefunded(7 * DAY - HOUR, { status: "REFUNDED" });
     const tooOld = await unrefunded(7 * DAY + HOUR);
     const cash = await unrefunded(HOUR, { method: "CASH" });
+    const collected = await unrefunded(HOUR, { status: "COMPLETED" });
+    const underWay = await unrefunded(MINUTE);
 
     expect((await (await run()).json()).refunded).toBeGreaterThanOrEqual(2);
 
@@ -163,6 +168,9 @@ describe.skipIf(!process.env.DATABASE_URL)("no-show sweep", () => {
     expect(await paymentOf(refunded)).toBe("REFUNDED");
     expect(await paymentOf(tooOld)).toBe("CAPTURED");
     expect(await paymentOf(cash)).toBe("CAPTURED");
+    expect(await paymentOf(collected)).toBe("CAPTURED");
+    // Its first refund may still be running, and would be reported as failed.
+    expect(await paymentOf(underWay)).toBe("CAPTURED");
   });
 
   it("goes on after one refund fails, says so, and retries it next time", async () => {

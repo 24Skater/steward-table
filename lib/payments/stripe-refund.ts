@@ -87,7 +87,8 @@ async function refundAtStripe(
     // No amount: Stripe returns what is left, after anything refunded in its dashboard.
     return await stripe.refunds.create(
       { payment_intent: paymentIntent },
-      { idempotencyKey: `order-refund-${paymentId}` },
+      // The webhook and the sweep try again, so do not wait long for Stripe here.
+      { idempotencyKey: `order-refund-${paymentId}`, timeout: 10_000, maxNetworkRetries: 0 },
     );
   } catch (err) {
     // An earlier try went through, longer ago than Stripe remembers the key.

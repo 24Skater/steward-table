@@ -174,7 +174,7 @@ describe.skipIf(!process.env.DATABASE_URL)("canceling while paying", () => {
     expect(after.refunds.map((r) => [r.amount, r.externalId])).toEqual([[400, "re_rest"]]);
     expect(stripe.create).toHaveBeenCalledWith(
       { payment_intent: `pi_${order.orderId}` },
-      { idempotencyKey: `order-refund-${after.payments[0]?.id}` },
+      expect.objectContaining({ idempotencyKey: `order-refund-${after.payments[0]?.id}` }),
     );
   });
 

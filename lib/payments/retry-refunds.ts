@@ -3,6 +3,8 @@ import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 
 // Stripe repeats its first answer for a key, errors included, for a day or more.
 const RETRY_DAYS = 7;
+// The first refund of an order canceled a moment ago may still be under way.
+const SETTLE_MS = 5 * 60 * 1000;
 const PER_RUN = 25;
 
 /** Tries again the refunds of recently canceled orders that still hold the customer's money. */
@@ -22,8 +24,10 @@ export async function retryRefunds(): Promise<{ refunded: number; refundsFailed:
       events: {
         some: {
           toStatus: { in: ["CANCELED", "REFUNDED"] },
-          // Not one canceled a moment ago, whose first refund may still be under way.
-          createdAt: { gte: new Date(now - RETRY_DAYS * 24 * 60 * 60 * 1000), lt: new Date(now) },
+          createdAt: {
+            gte: new Date(now - RETRY_DAYS * 24 * 60 * 60 * 1000),
+            lt: new Date(now - SETTLE_MS),
+          },
         },
       },
     },
