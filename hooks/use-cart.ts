@@ -109,7 +109,23 @@ export function useCart() {
     [items],
   );
 
+  /** Takes the server's new prices, one for each line in cart order. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: deps intentionally minimal; adding more changes runtime behavior (lint cleanup keeps behavior identical)
+  const reprice = useCallback(
+    (prices: Pick<CartItem, "basePrice" | "modifiers">[]) => {
+      persist(
+        items.map((item, i) => {
+          const price = prices[i];
+          if (!price) return item;
+          const unit = price.modifiers.reduce((s, m) => s + m.priceDelta, price.basePrice);
+          return { ...item, ...price, totalPrice: unit * item.quantity };
+        }),
+      );
+    },
+    [items],
+  );
+
   const total = items.reduce((sum, item) => sum + item.totalPrice, 0);
 
-  return { items, addItem, removeItem, updateQuantity, updateItem, clearCart, total };
+  return { items, addItem, removeItem, updateQuantity, updateItem, reprice, clearCart, total };
 }

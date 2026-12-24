@@ -46,6 +46,7 @@ describe.skipIf(!process.env.DATABASE_URL)("card payment setup", () => {
         churchSlug: church.slug,
         customerName: "Guest",
         items: [{ itemId: church.itemId, catalogId: church.catalogId, quantity: 1, modifiers: [] }],
+        expectedTotal: 1000,
       }),
     );
 

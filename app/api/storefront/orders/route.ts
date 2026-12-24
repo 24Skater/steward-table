@@ -19,6 +19,7 @@ interface OrderRequestBody {
   scheduledFor?: string | null;
   smsOptIn?: boolean;
   tip?: number;
+  expectedTotal?: number;
   zoneId?: string | null;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
     scheduledFor,
     smsOptIn,
     tip,
+    expectedTotal,
     zoneId,
     deliveryAddress,
     items,
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest) {
     scheduledFor,
     smsOptIn,
     tip,
+    expectedTotal,
     zoneId,
     deliveryAddress,
     items,
@@ -95,7 +98,8 @@ export async function POST(req: NextRequest) {
   });
 
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
+    const { error, priceChange, status } = result;
+    return NextResponse.json({ error, priceChange }, { status });
   }
 
   const res = NextResponse.json(

@@ -43,6 +43,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
           item: {
             select: {
               id: true,
+              status: true,
               name: true,
               description: true,
               defaultPrice: true,
@@ -117,6 +118,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
     maxQuantityPerOrder: number | null;
     item: {
       id: string;
+      status: string;
       name: string;
       translations: unknown;
       description: string | null;
@@ -138,7 +140,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
     price: ci.priceOverride ?? ci.item.defaultPrice,
     category: ci.item.station ?? null,
     imageUrl: ci.item.imageUrl ?? null,
-    isAvailable: ci.isAvailable ?? true,
+    isAvailable: (ci.isAvailable ?? true) && ci.item.status === "ACTIVE",
     maxQuantityPerOrder: ci.maxQuantityPerOrder ?? null,
     modifierGroups: ci.item.modifierGroups.map((img) => ({
       id: img.group.id,

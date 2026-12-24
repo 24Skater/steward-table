@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { priceLines } from "@/lib/orders/price-lines";
+import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import type { Channel, PaymentMethod, Prisma } from "@prisma/client";
 
@@ -42,6 +43,7 @@ export interface CreateOrderParams {
   scheduledFor?: string | null;
   smsOptIn?: boolean;
   tip?: number;
+  expectedTotal?: number | null;
   zoneId?: string | null;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
@@ -54,7 +56,7 @@ export interface CreateOrderParams {
 
 export type CreateOrderResult =
   | { ok: true; orderId: string; orderNumber: number; deduplicated: boolean }
-  | { ok: false; status: number; error: string };
+  | Refusal;
 
 export async function createStorefrontOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
   // 1. Idempotency pre-check
@@ -94,21 +96,14 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
       return {
         ok: false,
         status: 422,
-        error: `Delivery requires at least ${catalog.minItemsForDelivery} items`,
+        error: `Delivery requires at least ${catalog.minItemsForDelivery} items. Add more, or choose pickup.`,
       };
     }
   }
 
-  const lines = await priceLines(params.churchId, params.items, { openOnly: true });
-  if (!Array.isArray(lines)) {
-    return { ok: false, status: 400, error: lines.error };
-  }
-  const zone = params.zoneId
-    ? await db.deliveryZone.findFirst({
-        where: { id: params.zoneId, churchId: params.churchId },
-        select: { id: true, feeCents: true },
-      })
-    : null;
+  const checked = await checkedLines(params);
+  if (!checked.ok) return checked;
+  const { lines, zone } = checked;
 
   // 4. Customer find-or-create (verbatim from storefront route)
   const customerId = await findOrCreateCustomer(params.churchId, params);
@@ -228,6 +223,24 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
 
   // 11. Return success
   return { ok: true, orderId: order.id, orderNumber: order.number, deduplicated: false };
+}
+
+/** Guests are held to the menu's rules; staff and volunteers sell as they always have. */
+async function checkedLines(params: CreateOrderParams) {
+  if (params.channel === "ONLINE") {
+    return checkShopperOrder({ id: params.churchId, currency: params.currency }, params);
+  }
+  const lines = await priceLines(params.churchId, params.items, { openOnly: true });
+  if (!Array.isArray(lines)) {
+    return { ok: false as const, status: 400, error: lines.error };
+  }
+  const zone = params.zoneId
+    ? await db.deliveryZone.findFirst({
+        where: { id: params.zoneId, churchId: params.churchId },
+        select: { id: true, feeCents: true },
+      })
+    : null;
+  return { ok: true as const, lines, zone };
 }
 
 /**
