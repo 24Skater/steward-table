@@ -2,8 +2,12 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { churchDay, startOfDay, startOfMonth, wallTime } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus, Prisma } from "@prisma/client";
 import type { NextRequest } from "next/server";
+
+const two = (n: number) => String(n).padStart(2, "0");
 
 export async function GET(req: NextRequest) {
   const session = await auth();
@@ -31,22 +35,17 @@ export async function GET(req: NextRequest) {
   const range = req.nextUrl.searchParams.get("range") ?? "month";
   const statusFilter = req.nextUrl.searchParams.get("status");
 
-  // Date range calculation
+  // Days and times are the church's own.
+  const zone = await churchZone(churchId);
   const now = new Date();
-  let since: Date | undefined;
-  switch (range) {
-    case "today":
-      since = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      break;
-    case "week":
-      since = new Date(now);
-      since.setDate(now.getDate() - 7);
-      break;
-    case "month":
-      since = new Date(now.getFullYear(), now.getMonth(), 1);
-      break;
-    // "all" — no date filter
-  }
+  const starts = {
+    today: () => startOfDay(now, zone),
+    week: () => startOfDay(now, zone, -7),
+    month: () => startOfMonth(now, zone),
+  };
+  // Any other range, "all" included, has no start.
+  const since = Object.hasOwn(starts, range) ? starts[range as keyof typeof starts]() : undefined;
+  const stamp = (at: Date) => `${wallTime(at, zone).replace("T", " ")}:${two(at.getUTCSeconds())}`;
 
   const where: Prisma.OrderWhereInput = {
     churchId,
@@ -106,8 +105,8 @@ export async function GET(req: NextRequest) {
         order.fulfillment,
         itemSummary,
         totalUsd,
-        order.createdAt.toISOString().slice(0, 19).replace("T", " "),
-        order.scheduledFor ? order.scheduledFor.toISOString().slice(0, 19).replace("T", " ") : "",
+        stamp(order.createdAt),
+        order.scheduledFor ? stamp(order.scheduledFor) : "",
       ]
         .map(csvEscape)
         .join(","),
@@ -115,7 +114,7 @@ export async function GET(req: NextRequest) {
   }
 
   const csv = rows.join("\r\n");
-  const filename = `orders-${now.toISOString().slice(0, 10)}.csv`;
+  const filename = `orders-${churchDay(now, zone)}.csv`;
 
   return new Response(csv, {
     headers: {

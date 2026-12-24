@@ -1,5 +1,6 @@
 "use client";
 
+import { formatIn } from "@/lib/time/church-time";
 import { useTransition } from "react";
 import type { KitchenOrder } from "./kitchen-display";
 
@@ -41,11 +42,8 @@ function getUrgency(order: KitchenOrder, now: Date): UrgencyConfig {
   };
 }
 
-function formatOrderTime(dateStr: string): string {
-  return new Date(dateStr).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function formatOrderTime(dateStr: string, timeZone: string | null): string {
+  return formatIn(timeZone, new Date(dateStr), { hour: "2-digit", minute: "2-digit" });
 }
 
 function fulfillmentLabel(type: KitchenOrder["fulfillment"]): string {
@@ -59,15 +57,12 @@ function fulfillmentLabel(type: KitchenOrder["fulfillment"]): string {
   }
 }
 
-function printOrder(order: KitchenOrder) {
+function printOrder(order: KitchenOrder, timeZone: string | null) {
   const win = window.open("", "_blank", "width=400,height=560");
   if (!win) return;
 
   const label = fulfillmentLabel(order.fulfillment);
-  const time = new Date(order.scheduledFor ?? order.createdAt).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = formatOrderTime(order.scheduledFor ?? order.createdAt, timeZone);
 
   const itemsHtml = order.items
     .map((item) => {
@@ -118,15 +113,21 @@ ${noteHtml}
 interface KitchenOrderCardProps {
   order: KitchenOrder;
   currentTime: Date;
+  timeZone: string | null;
   onMarkReady: (orderId: string) => Promise<void>;
 }
 
-export function KitchenOrderCard({ order, currentTime, onMarkReady }: KitchenOrderCardProps) {
+export function KitchenOrderCard({
+  order,
+  currentTime,
+  timeZone,
+  onMarkReady,
+}: KitchenOrderCardProps) {
   const [isPending, startTransition] = useTransition();
   const urgency = getUrgency(order, currentTime);
   const displayTime = order.scheduledFor
-    ? formatOrderTime(order.scheduledFor)
-    : formatOrderTime(order.createdAt);
+    ? formatOrderTime(order.scheduledFor, timeZone)
+    : formatOrderTime(order.createdAt, timeZone);
 
   // "In kitchen 1h+" badge — only for IN_KITCHEN orders
   const inKitchenMs =
@@ -134,11 +135,11 @@ export function KitchenOrderCard({ order, currentTime, onMarkReady }: KitchenOrd
   const showStalebadge = inKitchenMs > 60 * 60 * 1000;
 
   function handlePrint() {
-    printOrder(order);
+    printOrder(order, timeZone);
   }
 
   function handleMarkReady() {
-    printOrder(order);
+    printOrder(order, timeZone);
     startTransition(async () => {
       await onMarkReady(order.id);
     });

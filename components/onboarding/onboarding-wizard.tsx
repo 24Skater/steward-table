@@ -1,16 +1,10 @@
 "use client";
 
+import { ZoneClock, ZoneOptions } from "@/components/settings/zone-options";
 import { tenantHost } from "@/lib/platform-domain";
 import { useId, useState } from "react";
 
 type Step = 1 | 2 | 3;
-
-const US_TIMEZONES = [
-  { value: "America/New_York", label: "Eastern Time (ET)" },
-  { value: "America/Chicago", label: "Central Time (CT)" },
-  { value: "America/Denver", label: "Mountain Time (MT)" },
-  { value: "America/Los_Angeles", label: "Pacific Time (PT)" },
-];
 
 function generateSlug(name: string): string {
   return name
@@ -249,16 +243,14 @@ export function OnboardingWizard({ rootDomain, initialDisplayName = "" }: Onboar
               </label>
               <select
                 id={timezoneId}
+                aria-describedby={`${timezoneId}-now`}
                 value={churchForm.timezone}
                 onChange={(e) => setChurchForm((prev) => ({ ...prev, timezone: e.target.value }))}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent bg-white"
               >
-                {US_TIMEZONES.map((tz) => (
-                  <option key={tz.value} value={tz.value}>
-                    {tz.label}
-                  </option>
-                ))}
+                <ZoneOptions current={churchForm.timezone} />
               </select>
+              <ZoneClock id={`${timezoneId}-now`} zone={churchForm.timezone} />
             </div>
 
             <button

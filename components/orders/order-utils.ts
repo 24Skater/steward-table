@@ -1,3 +1,4 @@
+import { formatIn } from "@/lib/time/church-time";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 
 export interface NextStep {
@@ -43,11 +44,11 @@ export const FULFILLMENT_LABELS: Record<FulfillmentType, string> = {
   DINE_IN: "Dine-in",
 };
 
-export function formatOrderTime(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", {
+export function formatOrderTime(date: Date, timeZone: string | null): string {
+  return formatIn(timeZone, date, {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  });
 }

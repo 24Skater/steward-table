@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -24,6 +26,7 @@ export default async function DriverHistoryPage() {
   if (!membership) redirect("/auth/sign-in");
 
   const churchId = membership.churchId;
+  const zone = await churchZone(churchId);
   const userId = session.user.id;
 
   const rawCompleted = (await (db.deliveryInfo.findMany as PrismaBypass)({
@@ -104,12 +107,12 @@ export default async function DriverHistoryPage() {
                   Delivered
                 </span>
                 <p className="text-xs text-slate-400 mt-1">
-                  {new Intl.DateTimeFormat("en-US", {
+                  {formatIn(zone, new Date(d.deliveredAt), {
                     month: "short",
                     day: "numeric",
                     hour: "numeric",
                     minute: "2-digit",
-                  }).format(new Date(d.deliveredAt))}
+                  })}
                 </p>
               </div>
             </li>

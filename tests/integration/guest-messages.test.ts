@@ -148,7 +148,17 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
     ])("changes nothing stored and writes to the address typed: %s", async (_what, how) => {
       const before = await known();
       const typed = address();
-      const body = { phone: before.phone, email: typed, customerName: "Sam Typed", smsOptIn: true };
+      // A clock no test machine is likely to run on.
+      const where = { id: church.churchId };
+      await raw.church.update({ where, data: { timezone: "Pacific/Auckland" } });
+      const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const body = {
+        phone: before.phone,
+        email: typed,
+        customerName: "Sam Typed",
+        smsOptIn: true,
+        scheduledFor: `${day}T18:00`,
+      };
       if (how === "cash") {
         await order({ ...body, paymentMethod: "cash" });
       } else {
@@ -181,6 +191,8 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
 
       await vi.waitFor(() => expect(sentTo(typed)).toHaveLength(1));
       expect(sentTo(typed)[0]?.[0].html).toContain("Sam Typed");
+      expect(sentTo(typed)[0]?.[0].html).toContain("6:00 PM");
+      await raw.church.update({ where, data: { timezone: "America/New_York" } });
       expect(sentTo(typed)[0]?.[0].html).not.toContain("Pat Known");
       expect(sentTo(before.email)).toEqual([]);
       expect(await customerByPhone(before.phone)).toMatchObject({

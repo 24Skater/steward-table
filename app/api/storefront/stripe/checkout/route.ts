@@ -2,9 +2,12 @@ import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { orderContact } from "@/lib/orders/order-contact";
+import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { checkShopperOrder } from "@/lib/orders/shopper-order";
 import { addressFor, onOwnHost } from "@/lib/platform/church-host";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
+import { instantOf } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
@@ -202,44 +205,53 @@ export async function POST(req: NextRequest) {
   const contact = orderContact({ customerName, email, smsOptIn });
 
   // Create a DRAFT order so we have an orderId before redirecting to Stripe
-  const order = await db.order.create({
-    data: {
-      churchId: church.id as string,
-      catalogId: catalog.id,
-      customerId,
-      number: counter.value,
-      channel: "ONLINE",
-      fulfillment: fulfillmentType,
-      status: "DRAFT",
-      currency: church.currency as string,
-      subtotal,
-      tax: 0,
-      tip: tipAmount,
-      total: orderTotal,
-      notes: notes ?? null,
-      scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
-      receiptLanguageVersion: 1,
-      items: {
-        create: lines.map(({ modifiers, total, ...line }) => ({
-          ...line,
-          modifierSnapshot: modifiers as unknown as Prisma.InputJsonValue,
-          subtotal: total,
-          tax: 0,
-          total,
-        })),
-      },
-      payments: {
-        create: {
-          method: "STRIPE_CARD",
-          status: "PENDING",
-          amount: orderTotal,
-          currency: church.currency as string,
-          metadata: { ...contact },
+  const scheduledAt = scheduledFor
+    ? instantOf(scheduledFor, await churchZone(church.id as string))
+    : null;
+  const save = (client: Pick<typeof db, "order">) =>
+    client.order.create({
+      data: {
+        churchId: church.id as string,
+        catalogId: catalog.id,
+        customerId,
+        number: counter.value,
+        channel: "ONLINE",
+        fulfillment: fulfillmentType,
+        status: "DRAFT",
+        currency: church.currency as string,
+        subtotal,
+        tax: 0,
+        tip: tipAmount,
+        total: orderTotal,
+        notes: notes ?? null,
+        scheduledFor: scheduledAt,
+        receiptLanguageVersion: 1,
+        items: {
+          create: lines.map(({ modifiers, total, ...line }) => ({
+            ...line,
+            modifierSnapshot: modifiers as unknown as Prisma.InputJsonValue,
+            subtotal: total,
+            tax: 0,
+            total,
+          })),
+        },
+        payments: {
+          create: {
+            method: "STRIPE_CARD",
+            status: "PENDING",
+            amount: orderTotal,
+            currency: church.currency as string,
+            metadata: { ...contact },
+          },
         },
       },
-    },
-    select: { id: true, number: true },
-  });
+      select: { id: true, number: true },
+    });
+  const order = await createInSlot(church.id as string, fulfillmentType, scheduledAt, save);
+  if (!order) {
+    const { ok, status, ...why } = SLOT_FILLED;
+    return NextResponse.json(why, { status });
+  }
 
   // Create DeliveryInfo for delivery orders
   if (fulfillmentType === "DELIVERY" && deliveryAddress) {

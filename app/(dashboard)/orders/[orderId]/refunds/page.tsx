@@ -2,6 +2,8 @@ import { TopBar } from "@/components/layout/top-bar";
 import { Badge } from "@/components/ui/badge";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { RefundStatus } from "@prisma/client";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -13,11 +15,11 @@ function formatPrice(cents: number): string {
   }).format(cents / 100);
 }
 
-function formatDate(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", {
+function formatDate(date: Date, zone: string | null): string {
+  return formatIn(zone, date, {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(date));
+  });
 }
 
 function RefundStatusBadge({ status }: { status: RefundStatus }) {
@@ -50,6 +52,7 @@ export default async function RefundsPage({
   if (!activeMembership) redirect("/auth/sign-in");
 
   const { churchId } = activeMembership;
+  const zone = await churchZone(churchId);
 
   // Confirm the order belongs to this church
   const order = (await (db.order.findFirst as PrismaBypass)({
@@ -132,7 +135,7 @@ export default async function RefundsPage({
                 {refunds.map((refund) => (
                   <tr key={refund.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-5 py-3 text-slate-700 tabular-nums whitespace-nowrap">
-                      {formatDate(refund.createdAt)}
+                      {formatDate(refund.createdAt, zone)}
                     </td>
                     <td className="px-5 py-3 font-medium text-slate-800 tabular-nums whitespace-nowrap">
                       {formatPrice(refund.amount)}

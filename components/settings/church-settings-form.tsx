@@ -1,5 +1,6 @@
 "use client";
 
+import { ZoneClock, ZoneOptions } from "@/components/settings/zone-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,15 +8,6 @@ import { Switch } from "@/components/ui/switch";
 import { tenantHost } from "@/lib/platform-domain";
 import { Check } from "lucide-react";
 import { useState } from "react";
-
-const TIMEZONES = [
-  { value: "America/New_York", label: "Eastern Time (ET)" },
-  { value: "America/Chicago", label: "Central Time (CT)" },
-  { value: "America/Denver", label: "Mountain Time (MT)" },
-  { value: "America/Phoenix", label: "Mountain Time — Arizona (no DST)" },
-  { value: "America/Los_Angeles", label: "Pacific Time (PT)" },
-  { value: "Pacific/Honolulu", label: "Hawaii Time (HT)" },
-];
 
 interface ChurchSettingsFormProps {
   rootDomain: string;
@@ -211,16 +203,14 @@ export function ChurchSettingsForm({
         <Label htmlFor="timezone">Timezone</Label>
         <select
           id="timezone"
+          aria-describedby="timezone-now"
           value={timezone}
           onChange={(e) => setTimezone(e.target.value)}
           className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm ring-offset-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2"
         >
-          {TIMEZONES.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          <ZoneOptions current={timezone} />
         </select>
+        <ZoneClock id="timezone-now" zone={timezone} />
       </div>
 
       {/* Default Locale */}
