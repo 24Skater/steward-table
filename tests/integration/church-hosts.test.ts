@@ -245,6 +245,23 @@ describe.skipIf(!process.env.DATABASE_URL)("a host for each church", () => {
     expect(await refused.text()).toContain("/auth/signout");
   });
 
+  it("shuts out somebody whose membership here is no longer active", async () => {
+    const gone = await makeUser("gone");
+    await raw.membership.create({
+      data: { userId: gone.id, churchId: a.churchId, roles: ["STAFF"], status: "REMOVED" },
+    });
+    mocks.session = { user: { id: gone.id, memberships: [] } };
+    expect((await visit(hostOf(a), "/orders")).status).toBe(403);
+  });
+
+  it("does not rewrite a church host that looks like a storefront subdomain", async () => {
+    // The root is localhost:3000 here, so this template is {slug}.{app host}.
+    vi.stubEnv("PLATFORM_CHURCH_HOST", "{slug}.localhost:3000");
+    const res = await visit(`${a.slug}.localhost:3000`, `/${a.slug}/menu`);
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(passed(res)).toBe(true);
+  });
+
   it("gives a session only the memberships of the host's church", async () => {
     await raw.membership.create({
       data: { userId: staffB, churchId: a.churchId, roles: ["VIEWER"], status: "ACTIVE" },

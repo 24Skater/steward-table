@@ -91,7 +91,8 @@ export async function middleware(req: NextRequest) {
   // entitlement gate: the storefront is public, and cutting off a church's
   // customers mid-order would punish the wrong people. The plan puts
   // public-traffic refusal at the edge, not here.
-  const churchSlug = extractChurchSlug(req);
+  // A church's own host is not the storefront subdomain, even where it looks like one.
+  const churchSlug = church ? null : extractChurchSlug(req);
 
   if (churchSlug && !pathname.startsWith("/(storefront)")) {
     const url = req.nextUrl.clone();

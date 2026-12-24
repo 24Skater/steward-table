@@ -59,4 +59,14 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in link from an order", () => {
     await open("5550001");
     expect(mocks.link).toHaveBeenCalledWith(customerId, "phone-user");
   });
+
+  it("does not claim an order for a link opened under another church", async () => {
+    mocks.link.mockClear();
+    const other = await makeChurch();
+    await VerifyPage({
+      params: Promise.resolve({ churchSlug: other.slug }),
+      searchParams: Promise.resolve({ token: "t", phone: "5550001", orderId }),
+    });
+    expect(mocks.link).not.toHaveBeenCalled();
+  });
 });

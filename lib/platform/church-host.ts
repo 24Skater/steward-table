@@ -18,6 +18,24 @@ export function churchHostsOn(): boolean {
   return template() !== null;
 }
 
+/** What would stop church hosts working, in words for whoever runs the server. */
+export function configProblems(): string[] {
+  if (!churchHostsOn()) return [];
+  const problems: string[] = [];
+  if (!template()?.includes(PLACEHOLDER)) {
+    problems.push(`PLATFORM_CHURCH_HOST has no ${PLACEHOLDER}, so no page will be found.`);
+  }
+  for (const name of ["NEXTAUTH_URL", "AUTH_URL"]) {
+    if (process.env[name]) {
+      problems.push(`Unset ${name}: it sends every church's sign-in to that one address.`);
+    }
+  }
+  if (!process.env.PLATFORM_ROOT_DOMAIN && !process.env.NEXT_PUBLIC_PLATFORM_ROOT_DOMAIN) {
+    problems.push("Set PLATFORM_ROOT_DOMAIN: without it email is sent from a localhost address.");
+  }
+  return problems;
+}
+
 export function churchHost(slug: string): string | null {
   return template()?.replace(PLACEHOLDER, slug) ?? null;
 }
