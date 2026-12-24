@@ -12,7 +12,9 @@ const SIGN_OUT = 'href="/auth/signout?callbackUrl=/auth/sign-in"';
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/orders" }));
 vi.mock("@/lib/auth", () => ({
-  auth: async () => ({ user: { id: "u1", memberships: [{ churchId: "c", status: "ACTIVE" }] } }),
+  auth: async () => ({
+    user: { id: "u1", memberships: [{ churchId: "c", status: "ACTIVE", roles: ["OWNER"] }] },
+  }),
 }));
 vi.mock("@/lib/db", () => ({ db: { church: { findUnique: async () => ({ name: "Grace" }) } } }));
 vi.mock("@/lib/auth/actions", () => ({ signOutAction: async () => {} }));
