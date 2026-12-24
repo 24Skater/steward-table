@@ -29,11 +29,12 @@ export function refundSummary(
   const allBack = payment?.status === "REFUNDED";
   const waiting = mine.find((r) => r.status === "PENDING");
   const latest = mine.at(-1);
+  const left = allBack ? 0 : Math.max(0, paid - recorded);
   return {
     refunded: allBack ? paid : completed,
     recorded,
-    left: allBack ? 0 : Math.max(0, paid - recorded),
+    left,
     pending: waiting ? { id: waiting.id, amount: waiting.amount } : null,
-    refused: latest?.status === "FAILED" ? latest.amount : null,
+    refused: left > 0 && latest?.status === "FAILED" ? latest.amount : null,
   };
 }

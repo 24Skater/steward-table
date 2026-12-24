@@ -220,12 +220,15 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   ```
 
   Check each in Stripe. If the rest is still owed, open the order and choose **Issue
-  refund**.
+  refund**. Orders you set aside on purpose with the statement above appear here too.
+  After a change of Stripe account such an order stays as it is.
 - **Staff refund limit.** It now counts everything refunded on one order, not each
   refund, and it also covers marking an order refunded, one at a time or in bulk.
   Marking an order refunded sends the money back first and fails if Stripe refuses.
   Staff can no longer cancel in bulk what they cannot cancel one at a time.
-- **A refund Stripe never answered** shows on the order with **Try the refund again**.
+- **If you call the refund API yourself**, send `expectedRefundedCents`: what the
+  order had refunded when you looked, `0` for none. Without it the request is refused.
+- **A refund Stripe never confirmed** shows on the order with **Try the refund again**.
   The no-show sweep also tries it for 7 days. A refund cannot be sent twice this way.
 - **If you changed your Stripe account,** payments taken before the change can only be
   refunded in the old account. The app cannot do it.

@@ -1,7 +1,10 @@
 import { POST as refundRoute } from "@/app/api/orders/[orderId]/refund/route";
 import { PATCH as statusRoute } from "@/app/api/orders/[orderId]/status/route";
 import { POST as bulkStatus } from "@/app/api/orders/bulk-status/route";
+import { sendOrderNotification } from "@/lib/notifications/email";
+import { refundBeforeMarking } from "@/lib/payments/refund-before-marking";
 import { retryRefunds } from "@/lib/payments/retry-refunds";
+import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 import type { OrderStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +38,11 @@ const stripe = vi.hoisted(() => {
     /** Thrown by the next create: before the refund is made, or after. */
     refuse: null as unknown,
     loseAnswer: false,
+    /** Thrown by the next list. */
+    listRefuse: null as unknown,
+    /** How many of the next lists come back without the refunds yet. */
+    hidden: 0,
+    answerStatus: "succeeded",
     captured: 1000,
   };
   const create = vi.fn(async (body: FakeRefund, opts: { idempotencyKey: string }) => {
@@ -61,7 +69,7 @@ const stripe = vi.hoisted(() => {
         id: `re_${Math.random().toString(36).slice(2)}`,
         payment_intent: body.payment_intent,
         amount,
-        status: "succeeded",
+        status: state.answerStatus,
         metadata: body.metadata ?? {},
       };
       state.refunds.push(made);
@@ -73,9 +81,18 @@ const stripe = vi.hoisted(() => {
     }
     return made;
   });
-  const list = vi.fn(async ({ payment_intent }: { payment_intent: string }) => ({
-    data: state.refunds.filter((r) => r.payment_intent === payment_intent),
-  }));
+  const list = vi.fn(async ({ payment_intent }: { payment_intent: string }) => {
+    if (state.listRefuse) {
+      const err = state.listRefuse;
+      state.listRefuse = null;
+      throw err;
+    }
+    if (state.hidden > 0) {
+      state.hidden--;
+      return { data: [] as FakeRefund[] };
+    }
+    return { data: state.refunds.filter((r) => r.payment_intent === payment_intent) };
+  });
   return { state, create, list };
 });
 
@@ -118,10 +135,19 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
   });
   afterAll(async () => {
     await raw.refund.deleteMany({ where: { order: { churchId: church.churchId } } });
+    await raw.auditLog.deleteMany({ where: { churchId: church.churchId } });
     await cleanUp();
   });
   beforeEach(async () => {
-    Object.assign(stripe.state, { session: admin, refuse: null, loseAnswer: false });
+    Object.assign(stripe.state, {
+      session: admin,
+      refuse: null,
+      loseAnswer: false,
+      listRefuse: null,
+      hidden: 0,
+      answerStatus: "succeeded",
+    });
+    vi.mocked(sendOrderNotification).mockClear();
     stripe.create.mockClear();
     await setCap(5000);
   });
@@ -217,7 +243,7 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
     stripe.state.loseAnswer = true;
     const first = await refund(id, 400);
     expect(first.status).toBe(502);
-    expect(first.error).toContain("not confirmed");
+    expect(first.error).toContain("could not confirm");
     expect((await row(id)).refunds.map((r) => r.status)).toEqual(["PENDING"]);
 
     expect((await refund(id, 400)).status).toBe(409);
@@ -459,5 +485,244 @@ describe.skipIf(!process.env.DATABASE_URL)("refunds made by staff", () => {
       idempotencyKey: `refund-${pending.id}`,
     });
     expect((await row(id)).status).toBe("REFUNDED");
+  });
+
+  // ── A refund Stripe made is never taken for refused ─────────────────────
+  const stripeError = (statusCode: number, message = "No.") =>
+    Object.assign(new Error(message), { statusCode });
+  const pendingRow = async (orderId: string) =>
+    (await row(orderId)).refunds.find((r) => r.status === "PENDING")?.id as string;
+  const statuses = async (orderId: string) => (await row(orderId)).refunds.map((r) => r.status);
+  const age = (orderId: string) =>
+    raw.refund.updateMany({
+      where: { orderId },
+      data: { createdAt: new Date(Date.now() - 10 * 60 * 1000) },
+    });
+  const emails = (orderId: string) =>
+    vi
+      .mocked(sendOrderNotification)
+      .mock.calls.filter(([id, kind]) => id === orderId && kind === "PAYMENT_REFUNDED").length;
+
+  async function unanswered(amountCents: number) {
+    const id = await paid();
+    stripe.state.loseAnswer = true;
+    await refund(id, amountCents);
+    return { id, refundId: await pendingRow(id) };
+  }
+
+  it.each([401, 403, 429])(
+    "keeps an unconfirmed refund when reading it back answers %i",
+    async (code) => {
+      const { id, refundId } = await unanswered(300);
+      stripe.state.listRefuse = stripeError(code);
+
+      const again = await send(id, { retryRefundId: refundId });
+
+      expect(again.status).toBe(502);
+      expect(again.error).toContain("could not confirm");
+      expect(await statuses(id)).toEqual(["PENDING"]);
+      expect((await refund(id, 300)).status).toBe(409);
+      expect((await send(id, { retryRefundId: refundId })).status).toBe(200);
+      expect(await atStripe(id)).toEqual([300]);
+    },
+  );
+
+  it.each([401, 409, 429])(
+    "keeps an unconfirmed refund when sending it again answers %i",
+    async (code) => {
+      const { id, refundId } = await unanswered(300);
+      stripe.state.hidden = 1;
+      stripe.state.refuse = stripeError(code);
+
+      expect((await send(id, { retryRefundId: refundId })).status).toBe(502);
+
+      expect(await statuses(id)).toEqual(["PENDING"]);
+      expect((await send(id, { retryRefundId: refundId })).status).toBe(200);
+      expect(await atStripe(id)).toEqual([300]);
+    },
+  );
+
+  it("finishes a full refund in a later sweep when one sweep was turned away", async () => {
+    const { id } = await unanswered(1000);
+    await age(id);
+    stripe.state.listRefuse = stripeError(429);
+    await retryRefunds();
+    expect(await statuses(id)).toEqual(["PENDING"]);
+
+    await retryRefunds();
+
+    expect(await statuses(id)).toEqual(["COMPLETED"]);
+    expect((await row(id)).status).toBe("REFUNDED");
+    expect(await atStripe(id)).toEqual([1000]);
+  });
+
+  it("tells what Stripe said without any key, and whom to ask", async () => {
+    const id = await paid();
+    stripe.state.refuse = stripeError(401, "Invalid API Key provided: sk_test_********abcd");
+
+    const { error } = await refund(id, 300);
+
+    expect(error).toContain("Invalid API Key provided");
+    expect(error).toContain("administrator");
+    expect(error).not.toMatch(/sk_|abcd/);
+  });
+
+  it("looks again before believing that our own refund was refused", async () => {
+    const { id, refundId } = await unanswered(1000);
+    // Long enough ago that Stripe has forgotten the key, and its list is behind.
+    stripe.state.keys.clear();
+    stripe.state.hidden = 1;
+
+    expect((await send(id, { retryRefundId: refundId })).status).toBe(200);
+
+    expect(await statuses(id)).toEqual(["COMPLETED"]);
+  });
+
+  it("keeps the refund unconfirmed while Stripe says refunded and shows none", async () => {
+    const { id, refundId } = await unanswered(1000);
+    stripe.state.keys.clear();
+    stripe.state.hidden = 2;
+
+    expect((await send(id, { retryRefundId: refundId })).status).toBe(502);
+
+    expect(await statuses(id)).toEqual(["PENDING"]);
+  });
+
+  it("gives a refund found at Stripe its own row when ours was marked refused", async () => {
+    const { id, refundId } = await unanswered(300);
+    await raw.refund.update({ where: { id: refundId }, data: { status: "FAILED" } });
+
+    expect((await refund(id, 300)).status).toBe(409);
+
+    expect(await statuses(id)).toEqual(["FAILED", "COMPLETED"]);
+    expect(await atStripe(id)).toEqual([300]);
+  });
+
+  it.each(["list", "answer"])("believes Stripe's %s that a refund failed", async (where) => {
+    let id: string;
+    if (where === "answer") {
+      id = await paid();
+      stripe.state.answerStatus = "failed";
+      expect((await refund(id, 300)).status).toBe(502);
+    } else {
+      const lost = await unanswered(300);
+      id = lost.id;
+      const made = stripe.state.refunds.at(-1) as FakeRefund;
+      made.status = "failed";
+      expect((await send(id, { retryRefundId: lost.refundId })).status).toBe(502);
+    }
+    expect(await statuses(id)).toEqual(["FAILED"]);
+  });
+
+  // ── Who may, and on what ────────────────────────────────────────────────
+  it("does not try again a refund that belongs to another order", async () => {
+    const { refundId } = await unanswered(300);
+    const other = await paid();
+    stripe.create.mockClear();
+
+    expect((await send(other, { retryRefundId: refundId })).status).toBe(404);
+    expect(stripe.create).not.toHaveBeenCalled();
+  });
+
+  it("holds staff to their limit when they try a refund again", async () => {
+    const { id, refundId } = await unanswered(1000);
+    await setCap(500);
+    stripe.state.session = staff;
+    stripe.create.mockClear();
+
+    expect((await send(id, { retryRefundId: refundId })).status).toBe(403);
+    expect(stripe.create).not.toHaveBeenCalled();
+  });
+
+  it("asks for the refund right, not the update right, to mark an order refunded", async () => {
+    const user = await makeUser("cook");
+    await raw.membership.create({
+      data: { userId: user.id, churchId: church.churchId, roles: ["COOK"] },
+    });
+    stripe.state.session = await sessionFor(user.id);
+    const id = await paid();
+
+    expect((await setStatus(id, "REFUNDED")).status).toBe(403);
+
+    const denied = await raw.auditLog.findMany({ where: { actorId: user.id } });
+    expect(denied.map((log) => log.action)).toEqual(["order.refund"]);
+  });
+
+  it("refuses to mark refunded from a status that cannot become it", async () => {
+    const request = {
+      orderId: await paid("DRAFT"),
+      churchId: church.churchId,
+      actorId: "someone",
+      roles: ["STAFF" as const],
+    };
+    expect(await refundBeforeMarking({ ...request, from: "DRAFT" })).toMatchObject({
+      ok: false,
+      status: 422,
+    });
+    expect(await refundBeforeMarking({ ...request, from: "REFUNDED" })).toMatchObject({ ok: true });
+  });
+
+  it("refuses a card payment that has no Stripe reference", async () => {
+    const id = await paid();
+    await raw.payment.updateMany({ where: { orderId: id }, data: { externalId: null } });
+
+    expect((await refundAll(id)).status).toBe(422);
+    expect((await setStatus(id, "REFUNDED")).status).toBe(422);
+
+    const order = await row(id);
+    expect(order.status).toBe("COMPLETED");
+    expect(order.refunds).toEqual([]);
+  });
+
+  // ── The email, and the records around it ────────────────────────────────
+  it("says by email that the card was refunded only when it was", async () => {
+    const card = await paid();
+    await refundAll(card);
+    const cash = await paid();
+    await raw.payment.updateMany({
+      where: { orderId: cash },
+      data: { method: "CASH", externalId: null },
+    });
+
+    expect((await refundAll(cash)).status).toBe(200);
+
+    expect([emails(card), emails(cash)]).toEqual([1, 0]);
+  });
+
+  it("writes no second record or email when the automatic refund meets an unconfirmed one", async () => {
+    const { id, refundId } = await unanswered(1000);
+    stripe.state.keys.clear();
+
+    await refundCapturedPayment(id);
+    expect((await send(id, { retryRefundId: refundId })).status).toBe(200);
+
+    expect((await row(id)).refunds.map((r) => [r.status, r.amount])).toEqual([["COMPLETED", 1000]]);
+    expect(emails(id)).toBeLessThanOrEqual(1);
+  });
+
+  it("still sends the money back when the unconfirmed refund was never made", async () => {
+    const id = await paid();
+    await leftPending(id);
+
+    await refundCapturedPayment(id);
+    expect(await atStripe(id)).toEqual([1000]);
+    await retryRefunds();
+
+    expect(await statuses(id)).toEqual(["FAILED", "COMPLETED"]);
+    expect(await atStripe(id)).toEqual([1000]);
+    expect(emails(id)).toBe(1);
+  });
+
+  it("marks a completed order refunded when its payment already is, without an email", async () => {
+    const id = await paid();
+    await raw.payment.updateMany({
+      where: { orderId: id },
+      data: { status: "REFUNDED", updatedAt: new Date(Date.now() - 10 * 60 * 1000) },
+    });
+
+    await retryRefunds();
+
+    expect((await row(id)).status).toBe("REFUNDED");
+    expect(emails(id)).toBe(0);
   });
 });

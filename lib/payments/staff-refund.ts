@@ -42,6 +42,17 @@ const STRIPE_OPTS = { timeout: 10_000, maxNetworkRetries: 0 };
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const refuse = (status: number, error: string): RefundOutcome => ({ ok: false, status, error });
 
+/** Stripe's own words, without the piece of a key they sometimes carry. */
+const withoutKeys = (message: string) => message.replace(/\b(sk|rk|pk|whsec)_[\w*]+/g, "(key)");
+
+/** What to add when Stripe did not give a plain answer. */
+function stripeSaid(err: unknown): string {
+  const { statusCode, message } = err as { statusCode?: number; message?: string };
+  if (!statusCode || statusCode >= 500 || !message) return "";
+  const keyTrouble = statusCode === 401 || statusCode === 403;
+  return ` Stripe said: ${withoutKeys(message)}${keyTrouble ? " An administrator should check the Stripe key." : ""}`;
+}
+
 /**
  * Refunds money for staff. The refund is written down as PENDING before Stripe hears of it,
  * so two requests cannot both spend the same money and a crash leaves a trace. Its id is
@@ -63,6 +74,13 @@ export async function refundOrder(request: RefundRequest): Promise<RefundOutcome
   if (!order) return refuse(404, "Order not found");
 
   const payment = order.payments[0] ?? null;
+  const byCard = payment?.method === "STRIPE_CARD" || payment?.method === "STRIPE_OTHER";
+  if (byCard && !payment.externalId && payment.status !== "REFUNDED") {
+    return refuse(
+      422,
+      "This card payment has no Stripe reference, so it cannot be refunded here. Refund it in the Stripe dashboard.",
+    );
+  }
   let atStripe: Stripe.Refund[] = [];
   if (onStripe(payment) && payment.status !== "REFUNDED") {
     const stripe = await getStripeForChurch(churchId);
@@ -71,7 +89,7 @@ export async function refundOrder(request: RefundRequest): Promise<RefundOutcome
       atStripe = await listRefunds(stripe, payment.externalId);
     } catch (err) {
       console.error("[staff-refund] could not read refunds", { orderId, err });
-      return refuse(502, "Stripe did not answer. Nothing was refunded. Try again.");
+      return refuse(502, `Stripe could not be asked. Nothing was refunded.${stripeSaid(err)}`);
     }
   }
 
@@ -107,7 +125,11 @@ function reserve(
     const mine = rows.filter((r) => r.paymentId === paymentId && r.status !== "FAILED");
     // Refunds made in the Stripe dashboard count too: write down the ones not seen before.
     const unseen = atStripe.filter(
-      (s) => !rows.some((r) => r.externalId === s.id || r.id === s.metadata?.refundId),
+      // A row marked FAILED does not speak for a refund Stripe shows: that one gets its own.
+      (s) =>
+        !rows.some(
+          (r) => r.externalId === s.id || (r.status !== "FAILED" && r.id === s.metadata?.refundId),
+        ),
     );
     for (const s of unseen) {
       mine.push(
@@ -147,7 +169,7 @@ function reserve(
       if (amount <= 0) return stop(422, "Nothing is left to refund on this order.");
       if (amount > left) return stop(422, `Only ${dollars(left)} is left to refund.`);
     }
-    const overLimit = await staffLimit(request, done + amount);
+    const overLimit = await staffLimit(request, done + amount, tx);
     if (overLimit) return stop(403, overLimit);
     if (amount <= 0 || (!payment && !request.recordUnpaid)) return { row: null };
 
@@ -169,9 +191,11 @@ function reserve(
 export async function staffLimit(
   { roles, churchId }: { roles: readonly Role[]; churchId: string },
   totalCents: number,
+  /** Inside a transaction: its own client, so no second connection is needed. */
+  client: Pick<typeof db, "churchSettings"> = db,
 ): Promise<string | null> {
   if (roles.includes("ADMIN") || roles.includes("OWNER")) return null;
-  const settings = await db.churchSettings.findUnique({
+  const settings = await client.churchSettings.findUnique({
     where: { churchId },
     select: { staffRefundCapCents: true },
   });
@@ -197,39 +221,59 @@ export async function settleRefund(refundId: string): Promise<RefundOutcome> {
     const stripe = await getStripeForChurch(row.order.churchId);
     if (!stripe) return refuse(422, "Stripe is not configured for this church");
     try {
-      const made =
-        (await stripe.refunds
-          .list({ payment_intent: row.payment.externalId, limit: 100 }, STRIPE_OPTS)
-          .then((page) => page.data.find((r) => r.metadata?.refundId === refundId))) ??
-        (await stripe.refunds.create(
-          {
-            payment_intent: row.payment.externalId,
-            amount: row.amount,
-            metadata: { refundId },
-          },
-          { ...STRIPE_OPTS, idempotencyKey: `refund-${refundId}` },
-        ));
-      if (made.status === "failed" || made.status === "canceled") {
-        return fail(refundId, "the card refund did not go through");
-      }
+      const made = await findOrSend(stripe, row.payment, row);
+      if (typeof made === "string") return fail(refundId, made);
       stripeRefundId = made.id;
     } catch (err) {
-      console.error("[staff-refund] refund not made", { orderId: row.orderId, err });
-      const { statusCode, message } = err as { statusCode?: number; message?: string };
-      // 4xx is Stripe saying no. Anything else may have gone through, so the row stays.
-      // 409 means the same refund is being made right now.
-      if (statusCode && statusCode >= 400 && statusCode < 500 && statusCode !== 409) {
-        return fail(refundId, message ?? "no reason given");
-      }
+      console.error("[staff-refund] refund not confirmed", { orderId: row.orderId, err });
       return refuse(
         502,
-        "Stripe did not answer, so the refund is not confirmed. Use Try again on this order: it cannot be sent twice.",
+        `Stripe could not confirm the refund.${stripeSaid(err)} Use Try again on this order: it cannot be sent twice.`,
       );
     }
   }
 
   await complete(row.orderId, refundId, stripeRefundId);
   return { ok: true, refundId };
+}
+
+/**
+ * The refund at Stripe, sent now if it is not there yet, or why Stripe says no. Throws
+ * whenever it may have gone through: only a 400 or 402 to sending it is a real no.
+ */
+async function findOrSend(
+  stripe: Stripe,
+  payment: { externalId: string; amount: number },
+  row: { id: string; amount: number },
+): Promise<Stripe.Refund | string> {
+  const list = async () =>
+    (await stripe.refunds.list({ payment_intent: payment.externalId, limit: 100 }, STRIPE_OPTS))
+      .data;
+  const failed = (r: Stripe.Refund) => r.status === "failed" || r.status === "canceled";
+  const answer = (r: Stripe.Refund) => (failed(r) ? "the card refund did not go through" : r);
+  const ours = (r: Stripe.Refund) => r.metadata?.refundId === row.id;
+
+  const seen = (await list()).find(ours);
+  if (seen) return answer(seen);
+  try {
+    return answer(
+      await stripe.refunds.create(
+        { payment_intent: payment.externalId, amount: row.amount, metadata: { refundId: row.id } },
+        { ...STRIPE_OPTS, idempotencyKey: `refund-${row.id}` },
+      ),
+    );
+  } catch (err) {
+    const { statusCode, code, message } = err as Stripe.errors.StripeError;
+    if (statusCode !== 400 && statusCode !== 402) throw err;
+    // Our own earlier try may be why: look again before believing it.
+    const now = await list();
+    const late = now.find(ours);
+    if (late) return answer(late);
+    const returned = now.filter((r) => !failed(r)).reduce((sum, r) => sum + r.amount, 0);
+    // "Already refunded" with nothing to show for it proves nothing.
+    if (code === "charge_already_refunded" && returned < payment.amount) throw err;
+    return withoutKeys(message ?? "no reason given");
+  }
 }
 
 async function fail(refundId: string, why: string): Promise<RefundOutcome> {
@@ -256,14 +300,17 @@ async function complete(orderId: string, refundId: string, externalId: string | 
       where: { orderId, paymentId: row.paymentId, status: "COMPLETED" },
       _sum: { amount: true },
     });
-    const full = (sum._sum.amount ?? 0) >= (row.payment?.amount ?? row.order.total);
+    // The automatic refund may have returned everything, and said so, while this one waited.
+    const told = row.payment?.status === "REFUNDED";
+    const full = told || (sum._sum.amount ?? 0) >= (row.payment?.amount ?? row.order.total);
     if (row.paymentId) {
       await tx.payment.update({
         where: { id: row.paymentId },
         data: { status: full ? "REFUNDED" : "PARTIALLY_REFUNDED" },
       });
     }
-    return { full, actorId: row.actorId ?? undefined, reason: row.reason };
+    const email = !told && onStripe(row.payment);
+    return { full, email, actorId: row.actorId ?? undefined, reason: row.reason };
   });
   if (!finished?.full) return;
 
@@ -277,5 +324,6 @@ async function complete(orderId: string, refundId: string, externalId: string | 
     // A canceled order stays canceled; its money has still gone back.
     if (!(err instanceof InvalidTransitionError)) throw err;
   }
-  await sendOrderNotification(orderId, "PAYMENT_REFUNDED");
+  // The email says the card was refunded, so only when it was.
+  if (finished.email) await sendOrderNotification(orderId, "PAYMENT_REFUNDED");
 }

@@ -39,6 +39,12 @@ describe("what the order page says about refunds", () => {
     expect(refundSummary(1000, card, rows)).toMatchObject({ refunded: 500, refused: null });
   });
 
+  it("does not speak of a refusal once nothing is left", () => {
+    expect(
+      refundSummary(1000, { ...card, status: "REFUNDED" }, [row("FAILED", 500)]),
+    ).toMatchObject({ left: 0, refused: null });
+  });
+
   it("shows everything refunded for a payment that was returned in full", () => {
     expect(refundSummary(1000, { ...card, status: "REFUNDED" }, [])).toMatchObject({
       refunded: 1000,

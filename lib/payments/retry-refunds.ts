@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { effectQueue } from "@/lib/orders/effect-queue";
+import { transition } from "@/lib/orders/transitions";
 import { settleRefund } from "@/lib/payments/staff-refund";
 import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 
@@ -7,6 +9,12 @@ const RETRY_DAYS = 7;
 // The first refund of an order canceled a moment ago may still be under way.
 const SETTLE_MS = 5 * 60 * 1000;
 const PER_RUN = 25;
+
+/** Changed within the retry days, and long enough ago that nothing is still at work on it. */
+const recently = (now: number) => ({
+  gte: new Date(now - RETRY_DAYS * 24 * 60 * 60 * 1000),
+  lt: new Date(now - SETTLE_MS),
+});
 
 /**
  * Tries again the refunds of recently canceled orders that still hold the customer's money,
@@ -28,10 +36,7 @@ export async function retryRefunds(): Promise<{ refunded: number; refundsFailed:
       events: {
         some: {
           toStatus: { in: ["CANCELED", "REFUNDED"] },
-          createdAt: {
-            gte: new Date(now - RETRY_DAYS * 24 * 60 * 60 * 1000),
-            lt: new Date(now - SETTLE_MS),
-          },
+          createdAt: recently(now),
         },
       },
     },
@@ -56,18 +61,7 @@ export async function retryRefunds(): Promise<{ refunded: number; refundsFailed:
       console.error("[no-show-sweep] refund failed", { orderId: id, err });
     }
   }
-  const pending = await db.refund.findMany({
-    where: {
-      status: "PENDING",
-      createdAt: {
-        gte: new Date(now - RETRY_DAYS * 24 * 60 * 60 * 1000),
-        lt: new Date(now - SETTLE_MS),
-      },
-    },
-    select: { id: true },
-    take: PER_RUN,
-  });
-  for (const { id } of pending) {
+  for (const id of await unconfirmed(now)) {
     try {
       const outcome = await settleRefund(id);
       if (outcome.ok) refunded++;
@@ -77,5 +71,40 @@ export async function retryRefunds(): Promise<{ refunded: number; refundsFailed:
       console.error("[no-show-sweep] refund failed", { refundId: id, err });
     }
   }
+  await markPaidBack(now);
   return { refunded, refundsFailed };
+}
+
+async function unconfirmed(now: number): Promise<string[]> {
+  const rows = await db.refund.findMany({
+    where: { status: "PENDING", createdAt: recently(now) },
+    select: { id: true },
+    take: PER_RUN,
+  });
+  return rows.map((row) => row.id);
+}
+
+/** Orders still COMPLETED although their payment went back: a crash came before the status. */
+async function markPaidBack(now: number): Promise<void> {
+  const orders = (await (db.order.findMany as PrismaBypass)({
+    where: {
+      status: "COMPLETED",
+      payments: {
+        some: { status: "REFUNDED", updatedAt: recently(now) },
+        none: { status: { in: ["CAPTURED", "PARTIALLY_REFUNDED"] } },
+      },
+    },
+    select: { id: true },
+    take: PER_RUN,
+    // Cross-tenant on purpose, like the search above.
+    _bypassTenancyCheck: true,
+  })) as Array<{ id: string }>;
+  for (const { id } of orders) {
+    try {
+      // No email: the refund itself was the news.
+      await transition(id, "REFUNDED", { reason: "Payment already refunded", queue: effectQueue });
+    } catch (err) {
+      console.error("[no-show-sweep] could not mark refunded", { orderId: id, err });
+    }
+  }
 }
