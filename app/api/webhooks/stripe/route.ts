@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
-import { transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
+import type { OrderStatus } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 
@@ -68,11 +70,7 @@ export async function POST(req: NextRequest) {
   try {
     switch (event.type) {
       case "checkout.session.completed":
-        await handleCheckoutCompleted(
-          event.data.object as Stripe.Checkout.Session,
-          orderId,
-          churchId,
-        );
+        await handleCheckoutCompleted(event.data.object as Stripe.Checkout.Session, orderId);
         break;
 
       case "checkout.session.expired":
@@ -112,46 +110,52 @@ export async function POST(req: NextRequest) {
 async function handleCheckoutCompleted(
   session: Stripe.Checkout.Session,
   orderId: string,
-  _churchId: string,
 ): Promise<void> {
+  // A payment that settles later: nothing has been paid yet.
+  if (session.payment_status === "unpaid") return;
+
+  // FAILED too: a card can be declined and then go through on the same payment page.
+  await db.payment.updateMany({
+    where: { orderId, method: "STRIPE_CARD", status: { in: ["PENDING", "FAILED"] } },
+    data: {
+      status: "CAPTURED",
+      externalId: session.payment_intent as string | null,
+      amount: session.amount_total ?? 0,
+      currency: session.currency?.toUpperCase() ?? "USD",
+    },
+  });
+
+  // For Stripe orders: payment capture = automatic confirmation
+  await confirmPaidOrder(orderId);
+
+  // Read after the capture is saved: a cancel that commits later sees it and refunds.
+  if ((await statusOf(orderId)) === "CANCELED") {
+    await refundCapturedPayment(orderId);
+  }
+}
+
+async function statusOf(orderId: string): Promise<OrderStatus | undefined> {
   const order = (await (db.order.findUnique as PrismaBypass)({
     where: { id: orderId },
-    select: { id: true, status: true, payments: { select: { id: true, status: true } } },
+    select: { status: true },
     // Safe to bypass: the order id comes from a Stripe event whose signature
     // has already been verified, and an order id is globally unique. No
     // church is signed in here to scope by — a webhook has no session.
     _bypassTenancyCheck: true,
-  })) as { id: string; status: string; payments: Array<{ id: string; status: string }> } | null;
+  })) as { status: OrderStatus } | null;
+  return order?.status;
+}
 
-  if (!order) return;
-
-  // Mark payment as captured
-  const pendingPayment = order.payments.find((p) => p.status === "PENDING");
-  if (pendingPayment) {
-    await db.payment.update({
-      where: { id: pendingPayment.id },
-      data: {
-        status: "CAPTURED",
-        externalId: session.payment_intent as string | null,
-        amount: session.amount_total ?? 0,
-        currency: session.currency?.toUpperCase() ?? "USD",
-      },
-    });
-  }
-
-  // For Stripe orders: payment capture = automatic confirmation
-  if (order.status === "DRAFT") {
-    await transition(orderId, "SUBMITTED", {
-      reason: "Payment captured via Stripe",
-      queue: effectQueue,
-    });
-  }
-
-  if (order.status === "DRAFT" || order.status === "SUBMITTED") {
-    await transition(orderId, "CONFIRMED", {
-      reason: "Payment captured via Stripe",
-      queue: effectQueue,
-    });
+async function confirmPaidOrder(orderId: string): Promise<void> {
+  const status = await statusOf(orderId);
+  if (status !== "DRAFT" && status !== "SUBMITTED") return;
+  const opts = { reason: "Payment captured via Stripe", queue: effectQueue };
+  try {
+    if (status === "DRAFT") await transition(orderId, "SUBMITTED", opts);
+    await transition(orderId, "CONFIRMED", opts);
+  } catch (err) {
+    // Canceled, or confirmed by another copy of this event, while we were at it.
+    if (!(err instanceof InvalidTransitionError)) throw err;
   }
 }
 
@@ -170,6 +174,7 @@ async function handleCheckoutExpired(orderId: string): Promise<void> {
   await transition(orderId, "CANCELED", {
     reason: "Stripe checkout session expired",
     queue: effectQueue,
+    onlyFrom: ["DRAFT"],
   }).catch(() => null);
 }
 

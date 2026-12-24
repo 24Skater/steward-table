@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { priceLines } from "@/lib/orders/price-lines";
-import { transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import type { Channel, PaymentMethod, Prisma } from "@prisma/client";
 
 export interface CartModifierPayload {
@@ -216,10 +216,15 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   }
 
   // 10. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
-  await transition(order.id, "SUBMITTED", {
-    actorId: params.takenById ?? undefined,
-    queue: effectQueue,
-  });
+  try {
+    await transition(order.id, "SUBMITTED", {
+      actorId: params.takenById ?? undefined,
+      queue: effectQueue,
+    });
+  } catch (err) {
+    // Staff canceled it in the moment since it was saved; the order page says so.
+    if (!(err instanceof InvalidTransitionError)) throw err;
+  }
 
   // 11. Return success
   return { ok: true, orderId: order.id, orderNumber: order.number, deduplicated: false };

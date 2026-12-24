@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { transition } from "@/lib/orders/transitions";
+import { closePaymentPage } from "@/lib/payments/close-payment-page";
 import { can } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest) {
         actorId: session.user.id,
         queue: effectQueue,
       });
+      if (targetStatus === "CANCELED") await closePaymentPage(orderId, churchId);
       updated++;
     } catch {
       failed++;

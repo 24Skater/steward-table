@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { OwnerRuleError, keepingAnOwner } from "@/lib/team/owners";
 import type { Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -44,7 +45,13 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Invalid role value" }, { status: 400 });
   }
 
-  // Prevent removing OWNER role if this is the last OWNER
+  if (body.roles.includes("OWNER") && !membership.roles.includes("OWNER")) {
+    return NextResponse.json(
+      { error: "Only an owner can make someone an owner." },
+      { status: 403 },
+    );
+  }
+
   const target = await (db.membership.findFirst as PrismaBypass)({
     where: { id: membershipId, churchId: membership.churchId },
     _bypassTenancyCheck: true,
@@ -53,43 +60,24 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Membership not found" }, { status: 404 });
   }
 
-  const isRemovingOwner =
-    (target.roles as Role[]).includes("OWNER") && !body.roles.includes("OWNER");
-
-  if (isRemovingOwner) {
-    const ownerCount = await (db.membership.count as PrismaBypass)({
-      where: {
-        churchId: membership.churchId,
-        status: "ACTIVE",
-        roles: { has: "OWNER" },
+  return keepingAnOwner(membership.churchId, membershipId, membership.roles, (tx) =>
+    tx.membership.update({
+      where: { id: membershipId, churchId: membership.churchId },
+      data: { roles: body.roles },
+      select: {
+        id: true,
+        roles: true,
+        status: true,
+        user: { select: { id: true, name: true, email: true, image: true } },
       },
-      _bypassTenancyCheck: true,
-    });
-    if (ownerCount <= 1) {
-      return NextResponse.json(
-        { error: "Cannot remove the last OWNER from the church" },
-        { status: 422 },
-      );
-    }
-  }
+    }),
+  ).then((updated) => NextResponse.json(updated), ownerRuleResponse);
+}
 
-  const updated = await (db.membership.update as PrismaBypass)({
-    where: { id: membershipId },
-    data: { roles: body.roles },
-    select: {
-      id: true,
-      roles: true,
-      status: true,
-      user: { select: { id: true, name: true, email: true, image: true } },
-    },
-    // Safe to bypass: the row was fetched immediately above with churchId in
-    // the where clause, so this id has already been proven to belong to the
-    // caller's church. Re-stating churchId on a primary-key update would
-    // not add a check, only the appearance of one.
-    _bypassTenancyCheck: true,
-  });
-
-  return NextResponse.json(updated);
+/** A refusal by the owner rules; anything else is a real failure. */
+function ownerRuleResponse(err: unknown): NextResponse {
+  if (!(err instanceof OwnerRuleError)) throw err;
+  return NextResponse.json({ error: err.message }, { status: err.status });
 }
 
 export async function DELETE(_req: NextRequest, context: RouteContext) {
@@ -117,7 +105,6 @@ export async function DELETE(_req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: result.reason ?? "Forbidden" }, { status: 403 });
   }
 
-  // Cannot remove yourself if you are the last OWNER
   const target = await (db.membership.findFirst as PrismaBypass)({
     where: { id: membershipId, churchId: membership.churchId },
     _bypassTenancyCheck: true,
@@ -130,32 +117,10 @@ export async function DELETE(_req: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "You cannot remove yourself" }, { status: 422 });
   }
 
-  if ((target.roles as Role[]).includes("OWNER")) {
-    const ownerCount = await (db.membership.count as PrismaBypass)({
-      where: {
-        churchId: membership.churchId,
-        status: "ACTIVE",
-        roles: { has: "OWNER" },
-      },
-      _bypassTenancyCheck: true,
-    });
-    if (ownerCount <= 1) {
-      return NextResponse.json(
-        { error: "Cannot remove the last OWNER from the church" },
-        { status: 422 },
-      );
-    }
-  }
-
-  await (db.membership.update as PrismaBypass)({
-    where: { id: membershipId },
-    data: { status: "REMOVED" },
-    // Safe to bypass: the row was fetched immediately above with churchId in
-    // the where clause, so this id has already been proven to belong to the
-    // caller's church. Re-stating churchId on a primary-key update would
-    // not add a check, only the appearance of one.
-    _bypassTenancyCheck: true,
-  });
-
-  return new NextResponse(null, { status: 204 });
+  return keepingAnOwner(membership.churchId, membershipId, membership.roles, (tx) =>
+    tx.membership.update({
+      where: { id: membershipId, churchId: membership.churchId },
+      data: { status: "REMOVED" },
+    }),
+  ).then(() => new NextResponse(null, { status: 204 }), ownerRuleResponse);
 }

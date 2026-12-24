@@ -43,6 +43,35 @@ function StatusBadge({ connected }: { connected: boolean }) {
   );
 }
 
+function CardPaymentOff({
+  hasSecretKey,
+  hasWebhookSecret,
+}: {
+  hasSecretKey: boolean;
+  hasWebhookSecret: boolean;
+}) {
+  const missing =
+    !hasSecretKey && !hasWebhookSecret
+      ? "The secret key and webhook secret are missing."
+      : hasSecretKey
+        ? "The webhook secret is missing."
+        : "The secret key is missing.";
+  return (
+    <output className="block rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      <p className="font-semibold">Card payment is off: customers are not offered it.</p>
+      <p className="mt-1">{missing} Enter all three keys below and save.</p>
+      {!hasWebhookSecret && (
+        <p className="mt-1 [overflow-wrap:anywhere]">
+          For the webhook secret, add a webhook in your Stripe dashboard that sends to this site's
+          address followed by <code>/api/webhooks/stripe</code>, with the events{" "}
+          <code>checkout.session.completed</code>, <code>checkout.session.expired</code> and{" "}
+          <code>payment_intent.payment_failed</code>.
+        </p>
+      )}
+    </output>
+  );
+}
+
 export function StripeSettingsForm({
   hasPublishableKey: initialHasPublishableKey,
   hasSecretKey: initialHasSecretKey,
@@ -132,6 +161,10 @@ export function StripeSettingsForm({
         </div>
         <StatusBadge connected={isConnected} />
       </div>
+
+      {!(hasSecretKey && hasWebhookSecret) && (
+        <CardPaymentOff hasSecretKey={hasSecretKey} hasWebhookSecret={hasWebhookSecret} />
+      )}
 
       <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
         Secret key and webhook secret are stored encrypted with AES-256-GCM. Once saved, you cannot

@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { OwnerRuleError, keepingAnOwner } from "@/lib/team/owners";
 import { type MembershipStatus, Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -30,6 +31,9 @@ export async function PATCH(req: NextRequest) {
   }
 
   const { membershipId, roles, status } = body;
+  if (roles !== undefined && !Array.isArray(roles)) {
+    return NextResponse.json({ error: "roles must be a list" }, { status: 400 });
+  }
 
   // Fetch the target membership to validate it belongs to this church
   const target = (await (db.membership.findFirst as PrismaBypass)({
@@ -80,15 +84,17 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }
 
-  const updated = await (db.membership.update as PrismaBypass)({
-    where: { id: membershipId },
-    data: updateData,
-    // Safe to bypass: the row was fetched immediately above with churchId in
-    // the where clause, so this id has already been proven to belong to the
-    // caller's church. Re-stating churchId on a primary-key update would
-    // not add a check, only the appearance of one.
-    ...({ _bypassTenancyCheck: true } as object),
-  });
-
-  return NextResponse.json(updated);
+  // The target may have become an owner since it was read above. No owner is changed here.
+  try {
+    const updated = await keepingAnOwner(membership.churchId, membershipId, [], (tx) =>
+      tx.membership.update({
+        where: { id: membershipId, churchId: membership.churchId },
+        data: updateData,
+      }),
+    );
+    return NextResponse.json(updated);
+  } catch (err) {
+    if (!(err instanceof OwnerRuleError)) throw err;
+    return NextResponse.json({ error: err.message }, { status: err.status });
+  }
 }

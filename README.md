@@ -170,6 +170,62 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   `checkout.session.completed` event from the Stripe dashboard, which offers this for 15
   days: the order then goes **straight to the kitchen**. Otherwise refund it in the
   Stripe dashboard, because the app cannot refund these orders.
+
+  **If you had no webhook secret, compare successful payments in Stripe with your
+  `DRAFT` orders.** The app never heard of those payments, so neither query here finds
+  them.
+- **Canceled orders that were charged.** A guest who canceled while paying could be
+  charged and not refunded. Find them:
+
+  ```sql
+  SELECT c.slug, o.number, o."createdAt", p.amount
+  FROM orders o
+  JOIN payments p ON p."orderId" = o.id
+  JOIN churches c ON c.id = o."churchId"
+  WHERE o.status IN ('CANCELED', 'REFUNDED') AND p.status = 'CAPTURED'
+    AND p.method IN ('STRIPE_CARD', 'STRIPE_OTHER');
+  ```
+
+  Check each in Stripe first. For one not yet refunded, resend its
+  `checkout.session.completed` event (Stripe offers this for 15 days) and the app
+  refunds it and emails the customer; after that, refund it in the Stripe dashboard.
+
+  From now on the app refunds such a payment itself. If that fails, or the app stops
+  before it is done, the no-show sweep tries again for 7 days. **Without a scheduler
+  calling the sweep nothing tries again**, so run this query now and then.
+- **The sweep's first run also refunds.** It refunds what is still unrefunded on card
+  orders **canceled or refunded in the last 7 days**, however long ago they were placed,
+  and emails those customers. Orders canceled earlier are never touched. Run the query
+  above before upgrading. If you refunded part of one by hand and meant to keep the
+  rest, or settled it some other way, tell the app to leave it alone:
+
+  ```sql
+  UPDATE payments SET status = 'PARTIALLY_REFUNDED'
+  WHERE "orderId" = (SELECT id FROM orders WHERE number = 1001
+    AND "churchId" = (SELECT id FROM churches WHERE slug = 'your-church'));
+  ```
+
+  This stays true after the upgrade: canceling an order refunds everything Stripe still
+  holds for it, even if you refunded part of it in Stripe and meant to keep the rest.
+- **If you changed your Stripe account,** payments taken before the change can only be
+  refunded in the old account. The app cannot do it.
+- **Check who your owners are.** Administrators could give anyone, themselves included,
+  the Owner role. Open the Team page and remove it from anyone who should not have it.
+  Only an owner can now give or take it away. To find a church left with no active
+  owner, and give it back to somebody already on its team:
+
+  ```sql
+  SELECT c.slug FROM churches c WHERE NOT EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m."churchId" = c.id AND m.status = 'ACTIVE' AND 'OWNER' = ANY (m.roles));
+
+  UPDATE memberships SET roles = '{OWNER}', status = 'ACTIVE', "updatedAt" = now()
+  WHERE "userId" = (SELECT id FROM users WHERE email = 'person@example.org')
+    AND "churchId" = (SELECT id FROM churches WHERE slug = 'your-church');
+  ```
+- **Card payment needs the webhook secret.** A church with Stripe keys but no webhook
+  secret is no longer offered card payment, because a paid order stayed a draft. The
+  payment settings page says what is missing.
 - **Unfinished guest orders.** Guest orders that showed an error were still saved,
   as `DRAFT` orders with no captured payment. They never reached the kitchen.
 - **Old invitations.** Invitation emails sent before this version link to a page

@@ -2,7 +2,8 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { mayActOnOrder, orderPassName } from "@/lib/orders/guest-pass";
-import { transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { closePaymentPage } from "@/lib/payments/close-payment-page";
 import { type NextRequest, NextResponse } from "next/server";
 
 // Per STATE_MACHINE §8: customers can only self-cancel DRAFT or SUBMITTED orders
@@ -76,10 +77,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
     return NextResponse.json({ error: "The cancellation window has passed" }, { status: 410 });
   }
 
-  await transition(orderId, "CANCELED", {
-    reason: "Customer canceled within self-cancel window",
-    queue: effectQueue,
-  });
+  try {
+    await transition(orderId, "CANCELED", {
+      reason: "Customer canceled within self-cancel window",
+      queue: effectQueue,
+      onlyFrom: CANCELABLE_STATUSES,
+    });
+  } catch (err) {
+    if (!(err instanceof InvalidTransitionError)) throw err;
+    return NextResponse.json(
+      { error: "This order is already being prepared. Contact the church to cancel." },
+      { status: 409 },
+    );
+  }
+  await closePaymentPage(orderId, order.churchId);
 
   return NextResponse.json({ success: true, message: "Order canceled" });
 }

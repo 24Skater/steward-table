@@ -84,6 +84,12 @@ const NOTIFICATION_MESSAGES: Partial<Record<string, NotificationMessage>> = {
     body: "Your order has been cancelled. If you have questions, please contact the church.",
     template: "order.canceled",
   },
+  PAYMENT_REFUNDED: {
+    subject: "Your payment has been refunded",
+    headline: "Payment refunded",
+    body: "We have refunded your card payment for this order. It can take a few days to show on your statement. If you have questions, please contact the church.",
+    template: "order.refunded",
+  },
 };
 
 export async function sendOrderNotification(orderId: string, status: string): Promise<void> {

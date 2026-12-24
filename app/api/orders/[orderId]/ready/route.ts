@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
-import { transition } from "@/lib/orders/transitions";
+import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import { type NextRequest, NextResponse } from "next/server";
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    if (err instanceof Error && err.message.includes("Invalid order transition")) {
+    if (err instanceof InvalidTransitionError) {
       return NextResponse.json({ error: err.message }, { status: 422 });
     }
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

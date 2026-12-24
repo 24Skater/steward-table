@@ -6,6 +6,9 @@ export default defineConfig({
   esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
+    // The database tests are slow on a busy machine; 5 seconds failed them for that alone.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     setupFiles: ["./tests/setup.ts"],
     // Playwright owns tests/e2e (run via `playwright test`); keep them out of vitest.
     exclude: [...configDefaults.exclude, "tests/e2e/**"],

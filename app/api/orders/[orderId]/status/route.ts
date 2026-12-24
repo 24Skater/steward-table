@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { closePaymentPage } from "@/lib/payments/close-payment-page";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
@@ -50,7 +51,11 @@ async function handleStatusChange(
     await transition(orderId, targetStatus as OrderStatus, {
       actorId: session.user.id,
       queue: effectQueue,
+      // Who may cancel depends on the status that was checked above.
+      ...(targetStatus === "CANCELED" && { onlyFrom: [order.status] }),
     });
+
+    if (targetStatus === "CANCELED") await closePaymentPage(orderId, order.churchId);
 
     // Auto-advance terminal pickup/delivery states to COMPLETED
     const AUTO_COMPLETE: ReadonlySet<string> = new Set(["PICKED_UP", "DELIVERED", "SERVED"]);

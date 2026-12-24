@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { priceLines } from "@/lib/orders/price-lines";
-import { getStripeForChurch } from "@/lib/stripe/client";
+import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
@@ -97,8 +97,15 @@ export async function POST(req: NextRequest) {
 
   // Load Stripe for this church
   const stripe = await getStripeForChurch(church.id as string);
-  if (!stripe) {
-    return NextResponse.json({ error: "Online payment not configured" }, { status: 503 });
+  // Without the webhook secret a payment is taken but never reaches the order.
+  if (!stripe || !(await getStripeWebhookSecret(church.id as string))) {
+    return NextResponse.json(
+      {
+        error:
+          "Card payment is not available right now. Choose another way to pay, or contact the church.",
+      },
+      { status: 503 },
+    );
   }
 
   // Validate catalog belongs to church
@@ -310,6 +317,12 @@ export async function POST(req: NextRequest) {
     ...(emailNormalized ? { customer_email: email?.trim() } : {}),
     success_url: `${baseUrl}/${churchSlug}/checkout/success?session_id={CHECKOUT_SESSION_ID}&orderId=${orderId}`,
     cancel_url: `${baseUrl}/${churchSlug}/checkout/cancel?orderId=${orderId}`,
+  });
+
+  // Kept so that canceling the order can close this payment page.
+  await db.payment.updateMany({
+    where: { orderId },
+    data: { metadata: { checkoutSessionId: session.id } },
   });
 
   const res = NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });
