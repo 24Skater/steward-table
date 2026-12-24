@@ -40,6 +40,7 @@ export async function GET(
       kitchenId: true,
       minItemsForDelivery: true,
       items: {
+        where: { deletedAt: null, item: { deletedAt: null } },
         orderBy: { sortOrder: "asc" },
         select: {
           priceOverride: true,
@@ -49,6 +50,7 @@ export async function GET(
               defaultPrice: true,
               imageUrl: true,
               modifierGroups: {
+                where: { deletedAt: null, group: { deletedAt: null } },
                 orderBy: { sortOrder: "asc" },
                 select: {
                   group: {
@@ -58,6 +60,7 @@ export async function GET(
                       defaultMinSelections: true,
                       defaultMaxSelections: true,
                       options: {
+                        where: { deletedAt: null },
                         orderBy: { sortOrder: "asc" },
                         select: {
                           name: true,

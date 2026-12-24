@@ -60,8 +60,22 @@ function isUniqueViolation(error: unknown): boolean {
  * church somebody has since renamed themselves.
  */
 async function alreadyProvisioned(orgId: string): Promise<NextResponse | null> {
-  const existing = await db.church.findUnique({ where: { id: orgId }, select: { id: true } });
+  const existing = await db.church.findUnique({
+    where: { id: orgId, ...({ withDeleted: true } as object) },
+    select: { id: true, deletedAt: true },
+  });
   if (!existing) return null;
+  // Restoring a church is a decision for a person, not for a retry.
+  if (existing.deletedAt) {
+    return NextResponse.json(
+      {
+        state: "failed",
+        error: "church_deleted",
+        detail: "This church was deleted in Table. Restore it in the database to use it again.",
+      },
+      { status: 409 },
+    );
+  }
 
   await ensureKitchen(existing.id);
   return NextResponse.json({ state: "ready", churchId: existing.id, created: false });
@@ -112,8 +126,9 @@ export async function POST(req: NextRequest) {
   const done = await alreadyProvisioned(orgId);
   if (done) return done;
 
+  // A deleted church still holds its address.
   const slugOwner = await db.church.findUnique({
-    where: { slug },
+    where: { slug, ...({ withDeleted: true } as object) },
     select: { id: true },
   });
 

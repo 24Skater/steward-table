@@ -1,5 +1,7 @@
+import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
+import { mayActOnOrder, orderPassName } from "@/lib/orders/guest-pass";
 import { transition } from "@/lib/orders/transitions";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -11,10 +13,7 @@ function isCancelable(status: string): status is CancelableStatus {
   return (CANCELABLE_STATUSES as readonly string[]).includes(status);
 }
 
-export async function POST(
-  _req: NextRequest,
-  { params }: { params: Promise<{ orderId: string }> },
-) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
 
   const order = (await (db.order.findUnique as PrismaBypass)({
@@ -24,12 +23,36 @@ export async function POST(
       churchId: true,
       status: true,
       createdAt: true,
+      customer: { select: { userId: true } },
     },
     _bypassTenancyCheck: true,
-  })) as { id: string; churchId: string; status: string; createdAt: Date } | null;
+  })) as {
+    id: string;
+    churchId: string;
+    status: string;
+    createdAt: Date;
+    customer: { userId: string | null };
+  } | null;
 
   if (!order) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  const session = await auth();
+  const allowed = mayActOnOrder({
+    orderId,
+    pass: req.cookies.get(orderPassName(orderId))?.value,
+    customerUserId: order.customer.userId,
+    userId: session?.user?.id,
+  });
+  if (!allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "This order can only be canceled from the browser that placed it. Contact the church to cancel.",
+      },
+      { status: 403 },
+    );
   }
 
   if (!isCancelable(order.status)) {

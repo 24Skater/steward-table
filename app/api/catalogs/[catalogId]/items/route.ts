@@ -45,7 +45,7 @@ export async function GET(
   }
 
   const items = await db.catalogItem.findMany({
-    where: { catalogId },
+    where: { catalogId, item: { churchId, deletedAt: null } },
     orderBy: { sortOrder: "asc" },
     select: {
       itemId: true,
@@ -100,6 +100,14 @@ export async function POST(
   });
   if (!result.allowed) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const item = await db.item.findFirst({
+    where: { id: body.itemId as string, churchId },
+    select: { id: true },
+  });
+  if (!item) {
+    return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
 
   const catalogItem = await db.catalogItem.create({

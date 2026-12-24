@@ -4,7 +4,9 @@ import { OrderProgress } from "@/components/storefront/order-progress";
 import { OrderStatusRefresher } from "@/components/storefront/order-status-refresher";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { mayActOnOrder, orderPassName } from "@/lib/orders/guest-pass";
 import { CheckCircle2 } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 interface OrderItemRow {
@@ -101,7 +103,14 @@ export default async function OrderStatusPage({ params }: OrderStatusPageProps) 
 
   // Customers can only self-cancel DRAFT or SUBMITTED orders within the window
   // (CONFIRMED and beyond require STAFF+ per STATE_MACHINE §8)
+  const mayCancel = mayActOnOrder({
+    orderId,
+    pass: (await cookies()).get(orderPassName(orderId))?.value,
+    customerUserId: order.customer?.userId,
+    userId: session?.user?.id,
+  });
   const showCancelButton =
+    mayCancel &&
     selfCancelWindowMs > 0 &&
     (order.status === "DRAFT" || order.status === "SUBMITTED") &&
     Date.now() - order.createdAt.getTime() < selfCancelWindowMs;

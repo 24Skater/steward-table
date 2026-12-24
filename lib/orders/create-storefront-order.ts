@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { effectQueue } from "@/lib/orders/effect-queue";
+import { priceLines } from "@/lib/orders/price-lines";
 import { transition } from "@/lib/orders/transitions";
 import type { Channel, PaymentMethod, Prisma } from "@prisma/client";
 
@@ -15,6 +16,7 @@ export interface CartItemPayload {
   catalogId: string;
   itemName: string;
   quantity: number;
+  // The client's prices are for its own display; the order is priced from the database.
   basePrice: number;
   modifiers: CartModifierPayload[];
   totalPrice: number;
@@ -97,6 +99,17 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
     }
   }
 
+  const lines = await priceLines(params.churchId, params.items, { openOnly: true });
+  if (!Array.isArray(lines)) {
+    return { ok: false, status: 400, error: lines.error };
+  }
+  const zone = params.zoneId
+    ? await db.deliveryZone.findFirst({
+        where: { id: params.zoneId, churchId: params.churchId },
+        select: { id: true, feeCents: true },
+      })
+    : null;
+
   // 4. Customer find-or-create (verbatim from storefront route)
   const customerId = await findOrCreateCustomer(params.churchId, params);
 
@@ -109,9 +122,10 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   });
 
   // 6. Totals and payment method resolution
-  const subtotal = params.items.reduce((sum, item) => sum + item.totalPrice, 0);
+  const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
   const tipAmount = typeof params.tip === "number" && params.tip >= 0 ? Math.round(params.tip) : 0;
-  const orderTotal = subtotal + tipAmount;
+  const deliveryFee = params.fulfillment === "DELIVERY" ? (zone?.feeCents ?? 0) : 0;
+  const orderTotal = subtotal + deliveryFee + tipAmount;
 
   const resolvedPaymentMethod: PaymentMethod =
     params.paymentMethod === "cash"
@@ -145,20 +159,13 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         clientRequestId: params.clientRequestId ?? null,
         receiptLanguageVersion: 1,
         items: {
-          create: params.items.map((item) => {
-            const unitPrice = item.basePrice + item.modifiers.reduce((s, m) => s + m.priceDelta, 0);
-            const itemSubtotal = unitPrice * item.quantity;
-            return {
-              itemId: item.itemId,
-              itemName: item.itemName,
-              unitPrice,
-              quantity: item.quantity,
-              modifierSnapshot: item.modifiers as unknown as Prisma.InputJsonValue,
-              subtotal: itemSubtotal,
-              tax: 0,
-              total: itemSubtotal,
-            };
-          }),
+          create: lines.map(({ modifiers, total, ...line }) => ({
+            ...line,
+            modifierSnapshot: modifiers as unknown as Prisma.InputJsonValue,
+            subtotal: total,
+            tax: 0,
+            total,
+          })),
         },
         payments: {
           create: {
@@ -196,7 +203,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
     await db.deliveryInfo.create({
       data: {
         orderId: order.id,
-        zoneId: params.zoneId ?? null,
+        zoneId: zone?.id ?? null,
         recipientName: params.customerName.trim(),
         phone: params.phone ?? "",
         line1: params.deliveryAddress.line1,
@@ -210,7 +217,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
 
   // 10. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
   await transition(order.id, "SUBMITTED", {
-    actorId: params.takenById ?? "guest",
+    actorId: params.takenById ?? undefined,
     queue: effectQueue,
   });
 

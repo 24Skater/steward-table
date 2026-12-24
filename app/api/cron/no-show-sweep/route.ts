@@ -3,9 +3,12 @@ import { effectQueue } from "@/lib/orders/effect-queue";
 import { transition } from "@/lib/orders/transitions";
 import { type NextRequest, NextResponse } from "next/server";
 
+// Canceling refunds the customer: an order left this long may well have been collected.
+const NO_SHOW_SWEEP_MAX_WAIT_DAYS = 7;
+
 function isUnauthorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
-  if (!secret) return false; // dev mode — skip auth
+  if (!secret) return true; // nobody may call a sweep with no secret set
   const authHeader = req.headers.get("authorization");
   return authHeader !== `Bearer ${secret}`;
 }
@@ -23,11 +26,13 @@ export async function GET(req: NextRequest) {
   })) as Array<{ churchId: string; noShowTimeoutHours: number }>;
 
   if (settings.length === 0) {
-    return NextResponse.json({ swept: 0, errors: 0 });
+    return NextResponse.json({ swept: 0, skipped: 0, errors: 0 });
   }
 
   const now = Date.now();
+  const oldest = new Date(now - NO_SHOW_SWEEP_MAX_WAIT_DAYS * 24 * 60 * 60 * 1000);
   let swept = 0;
+  let skipped = 0;
   let errors = 0;
 
   await Promise.allSettled(
@@ -40,15 +45,17 @@ export async function GET(req: NextRequest) {
           status: "AWAITING_PICKUP",
           OR: [{ scheduledFor: { lt: cutoff } }, { scheduledFor: null, updatedAt: { lt: cutoff } }],
         },
-        select: { id: true },
+        select: { id: true, scheduledFor: true, updatedAt: true },
         _bypassTenancyCheck: true,
-      })) as Array<{ id: string }>;
+      })) as Array<{ id: string; scheduledFor: Date | null; updatedAt: Date }>;
+
+      const due = staleOrders.filter((o) => (o.scheduledFor ?? o.updatedAt) >= oldest);
+      skipped += staleOrders.length - due.length;
 
       await Promise.allSettled(
-        staleOrders.map(async (order) => {
+        due.map(async (order) => {
           try {
             await transition(order.id, "CANCELED", {
-              actorId: "system",
               reason: "No-show sweep: order exceeded pickup timeout",
               queue: effectQueue,
             });
@@ -61,5 +68,11 @@ export async function GET(req: NextRequest) {
     }),
   );
 
-  return NextResponse.json({ swept, errors });
+  if (skipped > 0) {
+    console.warn(
+      `[no-show-sweep] left ${skipped} order(s) waiting more than ${NO_SHOW_SWEEP_MAX_WAIT_DAYS} days; close them by hand`,
+    );
+  }
+
+  return NextResponse.json({ swept, skipped, errors });
 }

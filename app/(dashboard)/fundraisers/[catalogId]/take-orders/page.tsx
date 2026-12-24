@@ -44,7 +44,7 @@ export default async function TakeOrdersPage({ params }: PageProps) {
       },
       items: {
         orderBy: { sortOrder: "asc" },
-        where: { isAvailable: true },
+        where: { isAvailable: true, deletedAt: null, item: { deletedAt: null } },
         select: {
           priceOverride: true,
           item: {
@@ -53,6 +53,7 @@ export default async function TakeOrdersPage({ params }: PageProps) {
               name: true,
               defaultPrice: true,
               modifierGroups: {
+                where: { deletedAt: null, group: { deletedAt: null } },
                 orderBy: { sortOrder: "asc" },
                 select: {
                   group: {
@@ -63,6 +64,7 @@ export default async function TakeOrdersPage({ params }: PageProps) {
                       defaultMinSelections: true,
                       defaultMaxSelections: true,
                       options: {
+                        where: { deletedAt: null },
                         orderBy: { sortOrder: "asc" },
                         select: { id: true, name: true, priceDelta: true },
                       },
