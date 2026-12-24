@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { transition } from "@/lib/orders/transitions";
 import { closePaymentPage } from "@/lib/payments/close-payment-page";
-import { can } from "@/lib/rbac/can";
+import { refundBeforeMarking } from "@/lib/payments/refund-before-marking";
+import { can, statusAction } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -70,12 +71,10 @@ export async function POST(req: NextRequest) {
 
   const { churchId } = activeMembership;
 
-  const result = await can("order.update", {
-    userId: session.user.id,
-    churchId,
-    roles: activeMembership.roles,
-  });
-  if (!result.allowed) {
+  const action = statusAction(targetStatus);
+  const actor = { userId: session.user.id, churchId, roles: activeMembership.roles };
+  // Whether someone may cancel depends on each order, so that is checked one by one.
+  if (action !== "order.cancel" && !(await can(action, actor)).allowed) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -85,24 +84,52 @@ export async function POST(req: NextRequest) {
       id: { in: ids },
       churchId,
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, createdAt: true },
     _bypassTenancyCheck: true,
-  })) as Array<{ id: string; status: OrderStatus }>;
+  })) as Array<{ id: string; status: OrderStatus; createdAt: Date }>;
 
-  const ownedIds = new Set(ownedOrders.map((o) => o.id));
+  const owned = new Map(ownedOrders.map((o) => [o.id, o]));
 
   let updated = 0;
   let failed = 0;
 
   for (const orderId of ids) {
-    if (!ownedIds.has(orderId)) {
+    const order = owned.get(orderId);
+    if (!order) {
       failed++;
       continue;
     }
     try {
+      if (action === "order.cancel") {
+        const rule = await can(action, {
+          ...actor,
+          orderStatus: order.status,
+          orderCreatedAt: order.createdAt,
+        });
+        if (!rule.allowed) {
+          failed++;
+          continue;
+        }
+      }
+      if (targetStatus === "REFUNDED") {
+        const from = order.status;
+        const refunded = await refundBeforeMarking({
+          orderId,
+          churchId,
+          from,
+          actorId: session.user.id,
+          roles: activeMembership.roles,
+        });
+        if (!refunded.ok) {
+          failed++;
+          continue;
+        }
+      }
       await transition(orderId, targetStatus as OrderStatus, {
         actorId: session.user.id,
         queue: effectQueue,
+        // Who may cancel depends on the status that was checked above.
+        ...(action === "order.cancel" && { onlyFrom: [order.status] }),
       });
       if (targetStatus === "CANCELED") await closePaymentPage(orderId, churchId);
       updated++;

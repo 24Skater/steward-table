@@ -4,6 +4,7 @@ import { OrderDetail } from "@/components/orders/order-detail";
 import type { AuditLogEntry, OrderDetailData } from "@/components/orders/order-detail";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { refundSummary } from "@/lib/payments/refund-summary";
 import { notFound, redirect } from "next/navigation";
 
 export default async function OrderDetailPage({
@@ -34,6 +35,16 @@ export default async function OrderDetailPage({
       },
       items: {
         orderBy: { createdAt: "asc" },
+      },
+      payments: {
+        where: { status: { in: ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { id: true, status: true, amount: true },
+      },
+      refunds: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, paymentId: true, amount: true, status: true },
       },
       events: {
         orderBy: { createdAt: "asc" },
@@ -96,6 +107,7 @@ export default async function OrderDetailPage({
     },
   });
 
+  const payment = raw.payments[0] ?? null;
   const order: OrderDetailData = {
     id: raw.id,
     number: raw.number,
@@ -148,6 +160,8 @@ export default async function OrderDetailPage({
         }
       : null,
     currentDriverId: raw.deliveryInfo?.driverId ?? null,
+    paid: payment !== null,
+    refunds: refundSummary(raw.total, payment, raw.refunds),
   };
 
   const auditLogs: AuditLogEntry[] = auditRaw.map((log) => ({
