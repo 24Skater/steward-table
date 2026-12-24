@@ -2,6 +2,7 @@ import { MenuPage } from "@/components/storefront/menu-page";
 import type { MenuItemData } from "@/components/storefront/menu-page";
 import { db } from "@/lib/db";
 import { translate } from "@/lib/i18n/translate";
+import { takingOrders } from "@/lib/orders/sale-window";
 import { notFound } from "next/navigation";
 
 interface CatalogPageProps {
@@ -28,7 +29,7 @@ export default async function CatalogPage({ params, searchParams }: CatalogPageP
   }
 
   const catalog = await db.catalog.findFirst({
-    where: { id: catalogId, churchId: church.id, status: "OPEN" },
+    where: { id: catalogId, churchId: church.id, ...takingOrders() },
     select: {
       id: true,
       name: true,

@@ -1,5 +1,7 @@
 /** What a shopper is held to for one menu item. Staff and volunteers may sell past these. */
 
+import { saleHasClosed, saleNotYetOpen } from "@/lib/orders/sale-window";
+
 export interface MenuRules {
   isAvailable: boolean;
   catalog: { opensAt: Date | null; closesAt: Date | null };
@@ -38,10 +40,9 @@ function choiceRefusal(entry: MenuRules, name: string, taken: Set<string>): stri
 }
 
 export function itemRefusal(entry: MenuRules, name: string, taken: Set<string>): string | null {
-  const now = new Date();
   const { opensAt, closesAt } = entry.catalog;
-  if (closesAt && closesAt <= now) return `The sale for "${name}" has closed. Remove it.`;
-  if (opensAt && opensAt > now) return `The sale for "${name}" is not open yet. Try again later.`;
+  if (saleHasClosed(closesAt)) return `The sale for "${name}" has closed. Remove it.`;
+  if (saleNotYetOpen(opensAt)) return `The sale for "${name}" is not open yet. Try again later.`;
   if (!entry.isAvailable || entry.item.status !== "ACTIVE") {
     return `"${name}" is sold out. Remove it from your order.`;
   }

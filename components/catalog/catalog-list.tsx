@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
 import { Copy, HandCoins, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -52,6 +53,8 @@ function CatalogRow({ catalog, onUpdated, onDeleted }: CatalogRowProps) {
 
   async function handleToggleStatus() {
     const newStatus = catalog.status === "OPEN" ? "CLOSED" : "OPEN";
+    const warn = newStatus === "OPEN" && saleHasClosed(catalog.closesAt);
+    if (warn && !confirm(`${CLOSED_WARNING}\n\nOpen it anyway?`)) return;
     setToggling(true);
     try {
       const res = await fetch(`/api/catalogs/${catalog.id}/status`, {

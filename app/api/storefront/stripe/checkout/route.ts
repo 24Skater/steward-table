@@ -37,7 +37,7 @@ interface CheckoutRequestBody {
   phone?: string | null;
   email?: string | null;
   notes?: string | null;
-  fulfillment?: string;
+  fulfillment?: "PICKUP" | "DELIVERY" | "DINE_IN";
   zoneId?: string | null;
   scheduledFor?: string | null;
   smsOptIn?: boolean;
@@ -45,10 +45,6 @@ interface CheckoutRequestBody {
   expectedTotal?: number;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
-}
-
-function isValidFulfillment(value: string): value is "PICKUP" | "DELIVERY" | "DINE_IN" {
-  return ["PICKUP", "DELIVERY", "DINE_IN"].includes(value);
 }
 
 export async function POST(req: NextRequest) {
@@ -81,7 +77,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
 
-  const fulfillmentType = fulfillment && isValidFulfillment(fulfillment) ? fulfillment : "PICKUP";
+  const fulfillmentType = fulfillment ?? "PICKUP";
 
   // Resolve church (bypass tenancy for guest checkout)
   const church = await (db.church.findFirst as PrismaBypass)({
@@ -126,8 +122,8 @@ export async function POST(req: NextRequest) {
     { ...body, fulfillment: fulfillmentType },
   );
   if (!checked.ok) {
-    const { error, priceChange, status } = checked;
-    return NextResponse.json({ error, priceChange }, { status });
+    const { ok, status, ...why } = checked;
+    return NextResponse.json(why, { status });
   }
   const { lines, zone, deliveryFee: deliveryFeeCents, tip: tipAmount } = checked;
 

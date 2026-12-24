@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
 import {
   DndContext,
   type DragEndEvent,
@@ -77,6 +78,7 @@ interface Catalog {
   id: string;
   name: string;
   status: string;
+  closesAt: Date | null;
   items: CatalogItem[];
 }
 
@@ -661,7 +663,13 @@ export function CatalogItemsManager({
                       as a fallback.
                     </span>
                   )}
-                  Customers will be able to place orders once the catalog is open.
+                  {saleHasClosed(catalog.closesAt) ? (
+                    <span role="alert" className="block text-amber-700 font-medium">
+                      {CLOSED_WARNING}
+                    </span>
+                  ) : (
+                    "Customers will be able to place orders once the catalog is open."
+                  )}
                 </>
               ) : (
                 "Orders already placed will continue normally. New orders won't be accepted."

@@ -11,7 +11,12 @@ const userIds: string[] = [];
 export async function makeChurch(id?: string) {
   const slug = `${tag}-${++count}`;
   const church = await raw.church.create({
-    data: { id, slug, name: `Church ${count}`, settings: { create: {} } },
+    data: {
+      id,
+      slug,
+      name: `Church ${count}`,
+      settings: { create: { brandTokens: { deliveryEnabled: true, dineInEnabled: true } } },
+    },
   });
   churchIds.push(church.id);
   const churchId = church.id;

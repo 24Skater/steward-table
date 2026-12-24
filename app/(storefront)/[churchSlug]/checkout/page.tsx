@@ -265,7 +265,12 @@ export default function CheckoutPage() {
   }
 
   /** Shows why the order was refused; new prices go into the cart so they can be accepted. */
-  function showRefusal(data: { error?: string; priceChange?: PriceChange }, fallback: string) {
+  function showRefusal(
+    data: { error?: string; priceChange?: PriceChange; reloadTimes?: boolean },
+    fallback: string,
+  ) {
+    // Also drops the refused time.
+    if (data.reloadTimes) fetchTimeSlots(selectedDate);
     if (data.priceChange) {
       reprice(data.priceChange.lines);
       loadZones();

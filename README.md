@@ -261,8 +261,10 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   opening and closing times before upgrading.
 - **If you have delivery zones,** a delivery needs a street address and a postcode in
   one of them, meets that zone's minimum, and pays that zone's fee. Without zones,
-  delivery is free and unrestricted, as before. Staff and volunteer orders are not
-  held to these rules.
+  the checkout page does not take delivery, as before; the order API still does, free
+  and to any address. Staff and volunteer orders are not held to these rules.
+- **Pickup, delivery and dine-in** that you have switched off are now refused. A sale
+  outside its opening and closing times is also gone from the menu.
 - **Changed prices are no longer charged silently.** Guests are shown the new prices
   and order again. Anyone with the checkout page open during the upgrade is asked to
   reload it. If you call the guest order or checkout API yourself, send

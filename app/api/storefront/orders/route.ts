@@ -14,7 +14,7 @@ interface OrderRequestBody {
   phone?: string | null;
   email?: string | null;
   notes?: string | null;
-  fulfillment?: string;
+  fulfillment?: "PICKUP" | "DELIVERY" | "DINE_IN";
   paymentMethod?: string;
   scheduledFor?: string | null;
   smsOptIn?: boolean;
@@ -23,10 +23,6 @@ interface OrderRequestBody {
   zoneId?: string | null;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
-}
-
-function isValidFulfillment(value: string): value is "PICKUP" | "DELIVERY" | "DINE_IN" {
-  return ["PICKUP", "DELIVERY", "DINE_IN"].includes(value);
 }
 
 export async function POST(req: NextRequest) {
@@ -63,7 +59,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
 
-  const fulfillmentType = fulfillment && isValidFulfillment(fulfillment) ? fulfillment : "PICKUP";
+  const fulfillmentType = fulfillment ?? "PICKUP";
 
   // Resolve church
   const church = await db.church.findFirst({
@@ -98,8 +94,8 @@ export async function POST(req: NextRequest) {
   });
 
   if (!result.ok) {
-    const { error, priceChange, status } = result;
-    return NextResponse.json({ error, priceChange }, { status });
+    const { ok, status, ...why } = result;
+    return NextResponse.json(why, { status });
   }
 
   const res = NextResponse.json(

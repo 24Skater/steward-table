@@ -6,6 +6,7 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { formatCurrency } from "@/lib/i18n/format-currency";
+import { fulfillmentOffered } from "@/lib/orders/fulfillment";
 import { pickupTimeRefusal } from "@/lib/orders/pickup-time";
 import { type PricedLine, type RequestedLine, priceLines } from "@/lib/orders/price-lines";
 
@@ -31,6 +32,8 @@ export interface Refusal {
   status: number;
   error: string;
   priceChange?: PriceChange;
+  /** The chosen time cannot be had: the page should list the times again. */
+  reloadTimes?: boolean;
 }
 
 interface Church {
@@ -46,6 +49,18 @@ interface Zone {
 const refuse = (error: string, status = 422): Refusal => ({ ok: false, status, error });
 
 const money = (church: Church, cents: number) => formatCurrency(cents, church.currency, "EN");
+
+const WAYS = { PICKUP: "Pickup", DELIVERY: "Delivery", DINE_IN: "Dine-in" };
+
+async function switchedOff(church: Church, order: ShopperOrder): Promise<Refusal | null> {
+  const settings = await db.churchSettings.findFirst({
+    where: { churchId: church.id },
+    select: { brandTokens: true },
+  });
+  return fulfillmentOffered(settings?.brandTokens)[order.fulfillment]
+    ? null
+    : refuse(`${WAYS[order.fulfillment]} is not offered right now. Choose another way.`);
+}
 
 /** A church with no zones delivers anywhere for nothing, as it always has. */
 async function deliveryZone(
@@ -135,6 +150,8 @@ export async function checkShopperOrder(
 ): Promise<
   { ok: true; lines: PricedLine[]; zone: Zone | null; deliveryFee: number; tip: number } | Refusal
 > {
+  const off = await switchedOff(church, order);
+  if (off) return off;
   const other = order.items.find((item) => item.catalogId !== order.items[0]?.catalogId);
   if (other) {
     return refuse(
@@ -154,7 +171,7 @@ export async function checkShopperOrder(
     zone = found;
   }
   const late = await pickupTimeRefusal(church.id, order.fulfillment, order.scheduledFor);
-  if (late) return refuse(late);
+  if (late) return { ...refuse(late), reloadTimes: true };
 
   const deliveryFee = zone?.feeCents ?? 0;
   const tip = typeof order.tip === "number" && order.tip >= 0 ? Math.round(order.tip) : 0;

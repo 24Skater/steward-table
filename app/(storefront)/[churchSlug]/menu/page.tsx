@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { takingOrders } from "@/lib/orders/sale-window";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -32,7 +33,7 @@ export default async function MenuListPage({ params }: MenuListPageProps) {
 
   const catalogs: Array<{ id: string; name: string; description: string | null; slug: string }> =
     await db.catalog.findMany({
-      where: { churchId: church.id, status: "OPEN" },
+      where: { churchId: church.id, ...takingOrders() },
       select: { id: true, name: true, description: true, slug: true },
       orderBy: { name: "asc" },
     });
@@ -41,7 +42,7 @@ export default async function MenuListPage({ params }: MenuListPageProps) {
     const upcomingCatalogs = await db.catalog.findMany({
       where: {
         churchId: church.id,
-        status: "CLOSED",
+        status: { in: ["OPEN", "CLOSED"] },
         opensAt: { gt: new Date() },
       },
       select: { name: true, opensAt: true },

@@ -85,7 +85,11 @@ describe.skipIf(!process.env.DATABASE_URL).each(ways)(
       const res = await send(post(url, body));
       return {
         status: res.status,
-        ...((await res.json()) as Body & { error?: string; priceChange?: unknown }),
+        ...((await res.json()) as Body & {
+          error?: string;
+          priceChange?: unknown;
+          reloadTimes?: boolean;
+        }),
       };
     };
 
@@ -249,11 +253,33 @@ describe.skipIf(!process.env.DATABASE_URL).each(ways)(
         const two = (n: number) => String(n).padStart(2, "0");
         return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${time}:00`;
       };
-      await refused(church, cart(church, { scheduledFor: at(-1, "11:00") }), "passed");
+      const passed = await refused(
+        church,
+        cart(church, { scheduledFor: at(-1, "11:00") }),
+        "passed",
+      );
+      expect(passed.reloadTimes).toBe(true);
       await refused(church, cart(church, { scheduledFor: at(1, "09:30") }), "pickup hours");
       await refused(church, cart(church, { scheduledFor: at(1, "12:00") }), "pickup hours");
       await accepted(church, cart(church, { scheduledFor: at(1, "11:00") }));
-      await refused(church, cart(church, { scheduledFor: at(1, "11:00") }), "full");
+      const full = await refused(church, cart(church, { scheduledFor: at(1, "11:00") }), "full");
+      expect(full.reloadTimes).toBe(true);
+    });
+
+    it("refuses a way of getting the order that the church has switched off", async () => {
+      const church = await makeChurch();
+      await settings(church, {});
+      await refused(church, cart(church, delivery()), "Delivery is not offered");
+      await refused(church, cart(church, { fulfillment: "DINE_IN" }), "Dine-in is not offered");
+      await settings(church, { pickupEnabled: false, deliveryEnabled: true });
+      await refused(church, cart(church), "Pickup is not offered");
+      await refused(church, cart(church, { fulfillment: undefined }), "Pickup is not offered");
+      await accepted(church, cart(church, delivery()));
+    });
+
+    it("refuses a way of getting the order it does not know", async () => {
+      const church = await makeChurch();
+      await refused(church, cart(church, { fulfillment: "DRONE" }), "pickup or delivery");
     });
 
     it("refuses a total the guest was not shown, with the new prices", async () => {

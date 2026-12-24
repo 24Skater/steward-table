@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 
@@ -218,6 +219,11 @@ export function EditCatalogDialog({
           <p className="text-xs text-muted-foreground -mt-2">
             Schedule when this catalog opens and closes. Leave blank for manual control.
           </p>
+          {saleHasClosed(closesAt) && (
+            <p role="alert" className="text-sm text-amber-700">
+              {CLOSED_WARNING}
+            </p>
+          )}
 
           {error && <p className="text-red-600 text-sm">{error}</p>}
           <DialogFooter>
