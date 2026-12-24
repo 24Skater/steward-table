@@ -231,7 +231,8 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 - **A refund Stripe never confirmed** shows on the order with **Try the refund again**.
   The no-show sweep also tries it for 7 days. A refund cannot be sent twice this way.
 - **If you changed your Stripe account,** payments taken before the change can only be
-  refunded in the old account. The app cannot do it.
+  refunded in the old account. The app cannot do it. Ignore a "not confirmed" note on
+  such an order once you have refunded it there.
 - **Check who your owners are.** Administrators could give anyone, themselves included,
   the Owner role. Open the Team page and remove it from anyone who should not have it.
   Only an owner can now give or take it away. To find a church left with no active
