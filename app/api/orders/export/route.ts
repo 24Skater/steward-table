@@ -38,12 +38,13 @@ export async function GET(req: NextRequest) {
   // Days and times are the church's own.
   const zone = await churchZone(churchId);
   const now = new Date();
-  const since = {
+  const starts = {
     today: () => startOfDay(now, zone),
     week: () => startOfDay(now, zone, -7),
     month: () => startOfMonth(now, zone),
-    all: () => undefined,
-  }[range as "today" | "week" | "month" | "all"]?.();
+  };
+  // Any other range, "all" included, has no start.
+  const since = Object.hasOwn(starts, range) ? starts[range as keyof typeof starts]() : undefined;
   const stamp = (at: Date) => `${wallTime(at, zone).replace("T", " ")}:${two(at.getUTCSeconds())}`;
 
   const where: Prisma.OrderWhereInput = {

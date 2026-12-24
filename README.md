@@ -151,6 +151,8 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 - **Exports** show order times on your church's clock, not UTC.
 - **Only the listed pickup times are accepted.** Orders that staff and volunteers
   enter can still go past a slot's limit.
+  If you call an order API yourself, send `scheduledFor` as `2026-07-16T18:00` (your
+  church's clock) or with `Z` or an offset. Other forms are now refused.
 - **Set `NEXTAUTH_URL` to the app's public address.** Without it (or `AUTH_URL`),
   a production server no longer emails sign-in links: a forged request could
   point them at another site. Other ways of signing in are unaffected. This does

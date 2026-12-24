@@ -6,6 +6,14 @@
  */
 
 const DAY = 86_400_000;
+const WALL = String.raw`(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?`;
+const WALL_TIME = new RegExp(`^${WALL}$`);
+const TIME_VALUE = new RegExp(`^${WALL}(?:Z|[+-]\\d\\d:?\\d\\d)?$`);
+
+export const BAD_TIME = "Check the date and time and try again.";
+
+/** A wall time, or one that says its offset: nothing is left to the server's clock. */
+export const isTimeValue = (value: string) => TIME_VALUE.test(value);
 
 export function zoneOrUndefined(zone: string | null | undefined): string | undefined {
   if (!zone) return undefined;
@@ -53,7 +61,7 @@ export function wallTime(date: Date, zone: string | null | undefined): string {
  */
 export function instantOf(value: string, zone: string | null | undefined): Date {
   const timeZone = zoneOrUndefined(zone);
-  const match = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?$/.exec(value);
+  const match = WALL_TIME.exec(value);
   if (!timeZone || !match) return new Date(value);
   const [y = 0, mo = 1, d = 1, h = 0, mi = 0, s = 0] = match.slice(1).map((n) => Number(n ?? 0));
   const asUtc = Date.UTC(y, mo - 1, d, h, mi, s);

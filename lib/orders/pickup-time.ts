@@ -1,7 +1,7 @@
 /** The church's pickup hours and slot limit, shared by the slot list and the order check. */
 
 import { db } from "@/lib/db";
-import { churchDay, instantOf, wallTime } from "@/lib/time/church-time";
+import { BAD_TIME, churchDay, instantOf, isTimeValue, wallTime } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 
 export function pickupSettings(brandTokens: unknown) {
@@ -64,6 +64,7 @@ export async function pickupTimeRefusal(
   scheduledFor: string | null | undefined,
 ): Promise<string | null> {
   if (!scheduledFor) return null;
+  if (!isTimeValue(scheduledFor)) return BAD_TIME;
   const zone = await churchZone(churchId);
   const time = instantOf(scheduledFor, zone);
   if (time.getTime() < Date.now()) return "That time has passed. Choose another time.";

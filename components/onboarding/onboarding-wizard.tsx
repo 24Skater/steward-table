@@ -1,6 +1,6 @@
 "use client";
 
-import { ZoneOptions } from "@/components/settings/zone-options";
+import { ZoneClock, ZoneOptions } from "@/components/settings/zone-options";
 import { tenantHost } from "@/lib/platform-domain";
 import { useId, useState } from "react";
 
@@ -243,12 +243,14 @@ export function OnboardingWizard({ rootDomain, initialDisplayName = "" }: Onboar
               </label>
               <select
                 id={timezoneId}
+                aria-describedby={`${timezoneId}-now`}
                 value={churchForm.timezone}
                 onChange={(e) => setChurchForm((prev) => ({ ...prev, timezone: e.target.value }))}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent bg-white"
               >
                 <ZoneOptions current={churchForm.timezone} />
               </select>
+              <ZoneClock id={`${timezoneId}-now`} zone={churchForm.timezone} />
             </div>
 
             <button

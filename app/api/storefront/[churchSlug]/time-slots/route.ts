@@ -1,7 +1,13 @@
 import { db } from "@/lib/db";
 import { pickupSettings, slotTimes } from "@/lib/orders/pickup-time";
-import { churchDay, zoneOrUndefined } from "@/lib/time/church-time";
+import { addDays, churchDay, zoneOrUndefined } from "@/lib/time/church-time";
 import { type NextRequest, NextResponse } from "next/server";
+
+/** A real day of this century, written "YYYY-MM-DD". */
+function isDay(value: string): boolean {
+  const at = Date.parse(`${value}T00:00Z`);
+  return /^20\d\d-\d\d-\d\d$/.test(value) && !Number.isNaN(at) && addDays(value, 0) === value;
+}
 
 interface TimeSlot {
   value: string;
@@ -37,7 +43,7 @@ export async function GET(
   const now = new Date();
   const today = churchDay(now, church.timezone);
   const date = req.nextUrl.searchParams.get("date") || today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isDay(date)) {
     return NextResponse.json({ error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ZoneOptions } from "@/components/settings/zone-options";
+import { ZoneClock, ZoneOptions } from "@/components/settings/zone-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -203,12 +203,14 @@ export function ChurchSettingsForm({
         <Label htmlFor="timezone">Timezone</Label>
         <select
           id="timezone"
+          aria-describedby="timezone-now"
           value={timezone}
           onChange={(e) => setTimezone(e.target.value)}
           className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm ring-offset-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2"
         >
           <ZoneOptions current={timezone} />
         </select>
+        <ZoneClock id="timezone-now" zone={timezone} />
       </div>
 
       {/* Default Locale */}

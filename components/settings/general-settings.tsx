@@ -1,6 +1,6 @@
 "use client";
 
-import { ZoneOptions } from "@/components/settings/zone-options";
+import { ZoneClock, ZoneOptions } from "@/components/settings/zone-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -84,12 +84,14 @@ export function GeneralSettings({ churchName, contactEmail, timezone }: GeneralS
         <Label htmlFor="timezone">Timezone</Label>
         <select
           id="timezone"
+          aria-describedby="timezone-now"
           value={tz}
           onChange={(e) => setTz(e.target.value)}
           className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm ring-offset-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2"
         >
           <ZoneOptions current={tz} />
         </select>
+        <ZoneClock id="timezone-now" zone={tz} />
       </div>
 
       {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}

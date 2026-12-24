@@ -5,7 +5,7 @@ import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { priceLines } from "@/lib/orders/price-lines";
 import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
-import { instantOf } from "@/lib/time/church-time";
+import { BAD_TIME, instantOf, isTimeValue } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { Channel, PaymentMethod, Prisma } from "@prisma/client";
 
@@ -77,6 +77,9 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   const firstCatalogId = params.items[0]?.catalogId;
   if (!firstCatalogId) {
     return { ok: false, status: 400, error: "Invalid items" };
+  }
+  if (params.scheduledFor && !isTimeValue(params.scheduledFor)) {
+    return { ok: false, status: 422, error: BAD_TIME };
   }
 
   const catalog = await db.catalog.findFirst({
