@@ -147,7 +147,9 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   Eastern or Central Time.
 - **Orders already placed for a later time keep the moment they were saved with**,
   which earlier versions worked out on the server's clock. With a server on UTC, a New
-  York church's "6:00 PM" now shows as 2:00 PM. Check upcoming orders before the day.
+  York church's "6:00 PM" now shows as 2:00 PM in summer and 1:00 PM in winter. If you
+  have such orders, export all orders before upgrading: the old file's "Scheduled For"
+  shows the time each guest chose when the server is on UTC. Give the kitchen that list.
 - **Exports** show order times on your church's clock, not UTC.
 - **Only the listed pickup times are accepted.** Orders that staff and volunteers
   enter can still go past a slot's limit.
