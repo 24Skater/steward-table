@@ -43,9 +43,12 @@ interface CatalogRowProps {
   onUpdated: (catalog: Catalog) => void;
   onDeleted: (id: string) => void;
   mayFundraise: boolean;
+  /** Open, close, edit and delete are for administrators. */
+  mayEdit: boolean;
 }
 
-function CatalogRow({ catalog, onUpdated, onDeleted, mayFundraise }: CatalogRowProps) {
+function CatalogRow(props: CatalogRowProps) {
+  const { catalog, onUpdated, onDeleted, mayFundraise, mayEdit } = props;
   const [editOpen, setEditOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
 
@@ -135,7 +138,7 @@ function CatalogRow({ catalog, onUpdated, onDeleted, mayFundraise }: CatalogRowP
         {/* Actions */}
         <td className="py-3 pl-3 pr-4">
           <div className="flex items-center justify-end gap-1">
-            {!isArchived && (
+            {mayEdit && !isArchived && (
               <button
                 type="button"
                 onClick={handleToggleStatus}
@@ -155,22 +158,26 @@ function CatalogRow({ catalog, onUpdated, onDeleted, mayFundraise }: CatalogRowP
                 <Copy size={14} />
               </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setEditOpen(true)}
-              className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-              aria-label="Edit"
-            >
-              <Pencil size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={handleDelete}
-              className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-              aria-label="Delete"
-            >
-              <Trash2 size={14} />
-            </button>
+            {mayEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  className="p-1.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                  aria-label="Edit"
+                >
+                  <Pencil size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                  aria-label="Delete"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </>
+            )}
           </div>
         </td>
       </tr>
@@ -190,7 +197,7 @@ function CatalogRow({ catalog, onUpdated, onDeleted, mayFundraise }: CatalogRowP
 
 export function CatalogList({ initialCatalogs, churchId, roles }: CatalogListProps) {
   const mayFundraise = roles.some((role) => STAFF_UP.includes(role));
-  const mayAddCatalog = roles.some((role) => ADMIN_UP.includes(role));
+  const mayEditCatalogs = roles.some((role) => ADMIN_UP.includes(role));
   const [catalogs, setCatalogs] = useState(initialCatalogs);
   const [createOpen, setCreateOpen] = useState(false);
   const [ministryFilter, setMinistryFilter] = useState("");
@@ -225,7 +232,7 @@ export function CatalogList({ initialCatalogs, churchId, roles }: CatalogListPro
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {mayAddCatalog && (
+          {mayEditCatalogs && (
             <Button variant="outline" onClick={() => setCreateOpen(true)}>
               <Plus size={16} className="mr-2" />
               New Catalog
@@ -267,7 +274,7 @@ export function CatalogList({ initialCatalogs, churchId, roles }: CatalogListPro
         <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 py-16 text-center">
           <p className="text-slate-500 text-sm">No catalogs yet.</p>
           <p className="text-slate-400 text-xs mt-1">Build your first sale to get started.</p>
-          {mayAddCatalog && (
+          {mayEditCatalogs && (
             <Button className="mt-4" onClick={() => setCreateOpen(true)}>
               <Plus size={15} className="mr-1.5" />
               New Catalog
@@ -308,6 +315,7 @@ export function CatalogList({ initialCatalogs, churchId, roles }: CatalogListPro
                   onUpdated={handleUpdated}
                   onDeleted={handleDeleted}
                   mayFundraise={mayFundraise}
+                  mayEdit={mayEditCatalogs}
                 />
               ))}
             </tbody>
