@@ -141,6 +141,14 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Stock counts now move.** Earlier versions never took stock off when an order was
+  placed. Now they do, and a canceled or refunded order gives back what it took.
+  Orders placed before upgrading took nothing and give nothing back, so **count your
+  stock after upgrading**, leaving out what those orders still need. A count never
+  goes below zero and nothing stops being sold when it gets there: mark the item as
+  sold out yourself. You will get a notice when an item drops to its low stock level.
+  Orders move the count of an item that is itself on a catalog; an item added on the
+  Inventory page is new, and is not on one.
 - **Before upgrading, check your church's time zone** in Settings. Pickup times,
   tickets, emails, reports and exports now use it; earlier versions used the server's
   clock, so a wrong zone did no harm. A church that never chose one may be set to
