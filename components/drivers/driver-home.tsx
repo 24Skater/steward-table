@@ -1,6 +1,8 @@
 "use client";
 
 import type { AssignedDelivery, AvailableDelivery } from "@/app/(driver)/d/page";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { formatIn } from "@/lib/time/church-time";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -128,7 +130,7 @@ function AssignedCard({ delivery, onAction, inFlight }: AssignedCardProps) {
 interface AvailableCardProps {
   timeZone: string | null;
   delivery: AvailableDelivery;
-  onClaim: (orderId: string) => Promise<"claimed" | "taken">;
+  onClaim: (orderId: string) => Promise<"claimed" | "taken" | "failed">;
 }
 
 function AvailableCard({ delivery, onClaim, timeZone }: AvailableCardProps) {
@@ -143,6 +145,7 @@ function AvailableCard({ delivery, onClaim, timeZone }: AvailableCardProps) {
       // Auto-reset after 3 seconds so the card can be removed by refresh
       setTimeout(() => setState("idle"), 3000);
     }
+    if (result === "failed") setState("idle");
   }
 
   return (
@@ -238,51 +241,39 @@ export function DriverHome({ assigned, available, timeZone }: DriverHomeProps) {
     };
   }, [router]);
 
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
-  }
-
   async function handleDeliver(orderId: string, status: "OUT_FOR_DELIVERY" | "DELIVERED") {
     if (actionInFlight) return;
     setActionInFlight(orderId);
-    try {
-      const res = await fetch(`/api/orders/${orderId}/deliver`, {
+    setToast(null);
+    const number = assigned.find((d) => d.id === orderId)?.number;
+    const failed = await save(
+      `Could not update order #${number}.`,
+      fetch(`/api/orders/${orderId}/deliver`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
-      });
-      if (!res.ok) {
-        showToast("Couldn't update — try again when you have signal.");
-      } else {
-        router.refresh();
-      }
-    } catch {
-      showToast("Couldn't update — try again when you have signal.");
-    } finally {
-      setActionInFlight(null);
-    }
+      }),
+    );
+    setToast(failed);
+    if (!failed) router.refresh();
+    setActionInFlight(null);
   }
 
-  async function handleClaim(orderId: string): Promise<"claimed" | "taken"> {
-    try {
-      const res = await fetch(`/api/orders/${orderId}/claim`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (res.status === 409) {
-        return "taken";
-      }
-      if (!res.ok) {
-        showToast("Couldn't claim — try again.");
-        return "taken";
-      }
-      router.refresh();
-      return "claimed";
-    } catch {
-      showToast("Couldn't claim — try again when you have signal.");
-      return "taken";
+  async function handleClaim(orderId: string): Promise<"claimed" | "taken" | "failed"> {
+    setToast(null);
+    const number = available.find((d) => d.id === orderId)?.number;
+    const request = fetch(`/api/orders/${orderId}/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    if ((await request.catch(() => null))?.status === 409) return "taken";
+    const failed = await save(`Could not claim order #${number}.`, request);
+    if (failed) {
+      setToast(failed);
+      return "failed";
     }
+    router.refresh();
+    return "claimed";
   }
 
   return (
@@ -302,11 +293,7 @@ export function DriverHome({ assigned, available, timeZone }: DriverHomeProps) {
         </Link>
       </div>
 
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-800 text-white text-sm font-medium px-4 py-3 rounded-lg shadow-xl max-w-xs text-center">
-          {toast}
-        </div>
-      )}
+      <SaveError message={toast} onDismiss={() => setToast(null)} />
 
       {/* Your deliveries */}
       <section>

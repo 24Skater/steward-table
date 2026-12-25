@@ -10,9 +10,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { SaveError } from "@/components/ui/save-error";
 import { Textarea } from "@/components/ui/textarea";
 import type { OrderContact } from "@/lib/orders/order-contact";
 import type { RefundSummary } from "@/lib/payments/refund-summary";
+import { save } from "@/lib/save";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -185,6 +187,7 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
   const [refundInFlight, setRefundInFlight] = useState(false);
   const [refundError, setRefundError] = useState<string | null>(null);
 
+  const [stepError, setStepError] = useState<string | null>(null);
   const nextStep = getNextStep(order.status, order.fulfillment);
   const displayTime = order.scheduledFor ?? order.createdAt;
 
@@ -199,16 +202,18 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
   async function handleNextStep() {
     if (!nextStep || inFlight) return;
     setInFlight(true);
-    try {
-      await fetch(`/api/orders/${order.id}/status`, {
+    setStepError(null);
+    const failed = await save(
+      `Could not update order #${order.number}.`,
+      fetch(`/api/orders/${order.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStep.targetStatus }),
-      });
-      router.refresh();
-    } catch {
-      setInFlight(false);
-    }
+      }),
+    );
+    setStepError(failed);
+    if (!failed) router.refresh();
+    setInFlight(false);
   }
 
   async function handleRefund(retryRefundId?: string) {
@@ -247,6 +252,7 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
 
   return (
     <div className="flex flex-col flex-1 overflow-y-auto bg-slate-50">
+      <SaveError message={stepError} onDismiss={() => setStepError(null)} />
       {/* Header */}
       <div className="bg-white border-b border-slate-200 px-6 py-4">
         {/* Back link */}

@@ -1,5 +1,7 @@
 "use client";
 
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { useState } from "react";
 
 export interface DriverOption {
@@ -17,23 +19,30 @@ export function AssignDriverSelect({ orderId, currentDriverId, drivers }: Assign
   const [saving, setSaving] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(currentDriverId ?? "");
 
+  const [error, setError] = useState<string | null>(null);
+
   async function handleChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const newDriverId = e.target.value || null;
+    const previous = selectedId;
     setSelectedId(e.target.value);
     setSaving(true);
-    try {
-      await fetch(`/api/orders/${orderId}/driver`, {
+    setError(null);
+    const failed = await save(
+      "Could not change the driver.",
+      fetch(`/api/orders/${orderId}/driver`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ driverId: newDriverId }),
-      });
-    } finally {
-      setSaving(false);
-    }
+      }),
+    );
+    if (failed) setSelectedId(previous);
+    setError(failed);
+    setSaving(false);
   }
 
   return (
     <div className="flex flex-col gap-1.5">
+      <SaveError message={error} onDismiss={() => setError(null)} />
       <select
         value={selectedId}
         onChange={handleChange}

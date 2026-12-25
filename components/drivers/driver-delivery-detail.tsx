@@ -1,5 +1,7 @@
 "use client";
 
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -46,41 +48,28 @@ export function DriverDeliveryDetail({
   const actionLabel = isReady ? "Picked up" : "Delivered";
   const nextStatus: "OUT_FOR_DELIVERY" | "DELIVERED" = isReady ? "OUT_FOR_DELIVERY" : "DELIVERED";
 
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
-  }
-
   async function handleAction() {
     if (inFlight) return;
     setInFlight(true);
-    try {
-      const res = await fetch(`/api/orders/${orderId}/deliver`, {
+    setToast(null);
+    const failed = await save(
+      `Could not update order #${orderNumber}.`,
+      fetch(`/api/orders/${orderId}/deliver`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus }),
-      });
-      if (!res.ok) {
-        showToast("Couldn't update — try again when you have signal.");
-        setInFlight(false);
-      } else {
-        router.push("/d");
-      }
-    } catch {
-      showToast("Couldn't update — try again when you have signal.");
-      setInFlight(false);
-    }
+      }),
+    );
+    if (!failed) return router.push("/d");
+    setToast(failed);
+    setInFlight(false);
   }
 
   const displayName = recipientName !== customerName ? recipientName : customerName;
 
   return (
     <>
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-800 text-white text-sm font-medium px-4 py-3 rounded-lg shadow-xl max-w-xs text-center">
-          {toast}
-        </div>
-      )}
+      <SaveError message={toast} onDismiss={() => setToast(null)} />
 
       <div className="space-y-5">
         {/* Header */}

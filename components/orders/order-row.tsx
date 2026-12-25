@@ -1,6 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -49,6 +51,7 @@ export function OrderRow({ order, drivers = [], timeZone }: OrderRowProps) {
   const router = useRouter();
   const [inFlight, setInFlight] = useState(false);
   const [driverInFlight, setDriverInFlight] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const nextStep = getNextStep(order.status, order.fulfillment);
   const displayTime = order.scheduledFor ?? order.createdAt;
   const isFutureScheduled = order.scheduledFor !== null && order.scheduledFor > new Date();
@@ -56,35 +59,35 @@ export function OrderRow({ order, drivers = [], timeZone }: OrderRowProps) {
   async function handleNextStep() {
     if (!nextStep || inFlight) return;
     setInFlight(true);
-    try {
-      const res = await fetch(`/api/orders/${order.id}/status`, {
+    setError(null);
+    const failed = await save(
+      `Could not update order #${order.number}.`,
+      fetch(`/api/orders/${order.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStep.targetStatus }),
-      });
-      if (res.ok) {
-        router.refresh();
-      }
-    } finally {
-      setInFlight(false);
-    }
+      }),
+    );
+    setError(failed);
+    if (!failed) router.refresh();
+    setInFlight(false);
   }
 
   async function handleDriverChange(driverId: string) {
     if (driverInFlight) return;
     setDriverInFlight(true);
-    try {
-      await fetch(`/api/orders/${order.id}/driver`, {
+    setError(null);
+    const failed = await save(
+      `Could not change the driver for order #${order.number}.`,
+      fetch(`/api/orders/${order.id}/driver`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ driverId: driverId || null }),
-      });
-      router.refresh();
-    } catch {
-      // ignore
-    } finally {
-      setDriverInFlight(false);
-    }
+      }),
+    );
+    setError(failed);
+    if (!failed) router.refresh();
+    setDriverInFlight(false);
   }
 
   return (
@@ -161,6 +164,7 @@ export function OrderRow({ order, drivers = [], timeZone }: OrderRowProps) {
 
       {/* Next step */}
       <td className="py-3 pl-3 pr-4 text-right">
+        <SaveError message={error} onDismiss={() => setError(null)} />
         <div className="flex items-center justify-end gap-2">
           <Link
             href={`/orders/${order.id}`}
