@@ -12,16 +12,16 @@ export interface FailedRefund {
  * A refund that Stripe took and could not deliver. The record stops saying the money
  * went back, and staff are told. Safe to call again.
  *
- * The payment is left PARTIALLY_REFUNDED, even with nothing returned, rather than
- * CAPTURED: the sweep resends captured payments under the old idempotency key, and
- * Stripe would answer with the same failed refund. Staff send it again instead.
+ * A payment marked refunded becomes PARTIALLY_REFUNDED, even with nothing returned, for
+ * staff to send again. One still CAPTURED with no record of this refund stays so: all
+ * it holds is still to be refunded.
  */
 export async function recordFailedRefund(orderId: string, refund: FailedRefund): Promise<void> {
   await db.$transaction(async (tx) => {
     // The lock refunds are reserved under. NO KEY: a row that only points here may pass.
     const [order] = await tx.$queryRaw<
-      { churchId: string; number: number; status: string }[]
-    >`SELECT "churchId", number, status::text FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
+      { churchId: string; number: number }[]
+    >`SELECT "churchId", number FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
     const payment = await tx.payment.findFirst({
       where: {
         orderId,
@@ -64,9 +64,7 @@ export async function recordFailedRefund(orderId: string, refund: FailedRefund):
       });
     }
 
-    // On a live order whose money never moved, a later cancel must still refund it.
-    const untouched = !row && !["CANCELED", "REFUNDED"].includes(order.status);
-    if (!untouched || payment.status !== "CAPTURED") {
+    if (row || payment.status !== "CAPTURED") {
       await tx.payment.update({
         where: { id: payment.id },
         data: { status: "PARTIALLY_REFUNDED" },

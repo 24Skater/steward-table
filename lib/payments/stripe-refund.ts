@@ -59,6 +59,7 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
   const refund = await refundAtStripe(stripe, payment.id, payment.externalId);
   if (refund?.status === "failed" || refund?.status === "canceled") {
     await recordFailedRefund(orderId, { id: refund.id, amount: refund.amount });
+    await leaveToStaff(db, payment.id);
     return;
   }
   const unrecorded = payment.amount - order.refunds.reduce((sum, r) => sum + r.amount, 0);
@@ -66,6 +67,16 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
     // First, as every writer of refunds does: a failure event then waits for this record,
     // and a staff refund cannot lock the order and the payment in the other order.
     await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
+    const known =
+      refund &&
+      (await tx.refund.findFirst({
+        where: { orderId, externalId: refund.id },
+        select: { status: true },
+      }));
+    if (known) {
+      if (known.status === "FAILED") await leaveToStaff(tx, payment.id);
+      return false;
+    }
     const { count } = await tx.payment.updateMany({
       where: { id: payment.id, status: "CAPTURED" },
       data: { status: "REFUNDED" },
@@ -86,6 +97,14 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
     return true;
   });
   if (recorded) await sendOrderNotification(orderId, "PAYMENT_REFUNDED");
+}
+
+/** The key only ever answers with the refund that failed, so the sweep must stop asking. */
+async function leaveToStaff(client: Pick<typeof db, "payment">, paymentId: string) {
+  await client.payment.updateMany({
+    where: { id: paymentId, status: "CAPTURED" },
+    data: { status: "PARTIALLY_REFUNDED" },
+  });
 }
 
 /** Null when Stripe says it is all refunded already and no longer which refund did it. */
