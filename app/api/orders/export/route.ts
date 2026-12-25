@@ -5,7 +5,7 @@ import { can } from "@/lib/rbac/can";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { churchDay, startOfDay, startOfMonth, wallTime } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
-import type { OrderStatus, Prisma } from "@prisma/client";
+import { OrderStatus, type Prisma } from "@prisma/client";
 import type { NextRequest } from "next/server";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -36,6 +36,9 @@ export async function GET(req: NextRequest) {
   const { churchId } = membership;
   const range = req.nextUrl.searchParams.get("range") ?? "month";
   const statusFilter = req.nextUrl.searchParams.get("status");
+  if (statusFilter && !Object.hasOwn(OrderStatus, statusFilter)) {
+    return new Response("Unknown order status", { status: 400 });
+  }
 
   // Days and times are the church's own.
   const zone = await churchZone(churchId);

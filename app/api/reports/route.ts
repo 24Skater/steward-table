@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getChannelBreakdown, getMinistryRollup } from "@/lib/fundraisers/reporting";
 import { getKitchenRevenue } from "@/lib/kitchens/reporting";
 import { membershipFor } from "@/lib/platform/church-access";
-import { can } from "@/lib/rbac/can";
+import { can, seesPastReports } from "@/lib/rbac/can";
 import { startOfDay, startOfMonth, startOfWeek } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus } from "@prisma/client";
@@ -51,10 +51,15 @@ export async function GET(request: NextRequest) {
 
   const range = (["today", "week", "month"].includes(rawRange) ? rawRange : "today") as Range;
 
+  const past = seesPastReports(membership.roles);
+  if (!past && range !== "today") {
+    return NextResponse.json({ error: "Only today's reports are open to you." }, { status: 403 });
+  }
+
   const zone = await churchZone(churchId);
   const rangeStart = getDateRange(range, zone);
-  // Top items are always for the current week.
-  const weekStart = startOfWeek(new Date(), zone);
+  // Top items are for the current week, or for today where that is all there is to see.
+  const itemsStart = past ? startOfWeek(new Date(), zone) : rangeStart;
 
   const [totalOrders, completedOrders, revenueResult, statusBreakdown, topItemsRaw] =
     await Promise.all([
@@ -90,13 +95,13 @@ export async function GET(request: NextRequest) {
         orderBy: { _count: { status: "desc" } },
       }),
 
-      // Top items this week (always week-scoped regardless of range selector)
+      // Top items do not follow the range selector
       db.orderItem.groupBy({
         by: ["itemName"],
         where: {
           order: {
             churchId,
-            createdAt: { gte: weekStart },
+            createdAt: { gte: itemsStart },
           },
         },
         _sum: { quantity: true },

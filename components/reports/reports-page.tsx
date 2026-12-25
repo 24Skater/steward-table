@@ -51,6 +51,8 @@ interface ReportsPageProps {
   initialData: ReportsData;
   churchId: string;
   canExport: boolean;
+  /** Staff: no longer range to choose, and the top items are today's. */
+  todayOnly?: boolean;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -286,7 +288,7 @@ function ChannelBreakdownTable({ rows }: { rows: ChannelBreakdownItem[] }) {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ReportsPage({ initialData, churchId, canExport }: ReportsPageProps) {
+export function ReportsPage({ initialData, churchId, canExport, todayOnly }: ReportsPageProps) {
   const [range, setRange] = useState<ReportsRange>("today");
   const [data, setData] = useState<ReportsData>(initialData);
   const [loading, setLoading] = useState(false);
@@ -335,7 +337,7 @@ export function ReportsPage({ initialData, churchId, canExport }: ReportsPagePro
       {/* Range selector + export */}
       <div className="mb-6 flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1 rounded-lg bg-white border border-slate-200 p-1">
-          {(["today", "week", "month"] as ReportsRange[]).map((r) => (
+          {((todayOnly ? ["today"] : ["today", "week", "month"]) as ReportsRange[]).map((r) => (
             <button
               type="button"
               key={r}
@@ -390,7 +392,9 @@ export function ReportsPage({ initialData, churchId, canExport }: ReportsPagePro
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <h3 className="mb-4 text-sm font-semibold text-slate-700">Top Items This Week</h3>
+          <h3 className="mb-4 text-sm font-semibold text-slate-700">
+            Top Items {todayOnly ? "Today" : "This Week"}
+          </h3>
           <TopItemsTable items={data.topItems} />
         </div>
       </div>

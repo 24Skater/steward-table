@@ -59,6 +59,20 @@ it("offers the orders export only to those who may handle customers", () => {
   expect(reports(true)).toContain("Export CSV");
 });
 
+it("offers staff no longer range than today", () => {
+  const reports = (todayOnly: boolean) =>
+    renderToStaticMarkup(
+      createElement(ReportsPage, {
+        initialData: data as never,
+        churchId: "church",
+        canExport: false,
+        todayOnly,
+      }),
+    );
+  expect(reports(true)).not.toContain("This Week");
+  expect(reports(false)).toContain("This Week");
+});
+
 it("offers new fundraisers and catalogs only to roles that may create them", () => {
   const viewer = catalogList(["VIEWER"]);
   expect(viewer).not.toContain("New Fundraiser");

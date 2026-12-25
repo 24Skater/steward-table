@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getChannelBreakdown, getMinistryRollup } from "@/lib/fundraisers/reporting";
 import { getKitchenRevenue } from "@/lib/kitchens/reporting";
+import { seesPastReports } from "@/lib/rbac/can";
 import { STAFF_UP } from "@/lib/rbac/nav";
 import { startOfDay, startOfWeek } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
@@ -29,7 +30,8 @@ export default async function ReportsPageRoute() {
   // Date boundaries, at the church's midnight
   const zone = await churchZone(churchId);
   const startOfToday = startOfDay(new Date(), zone);
-  const weekStart = startOfWeek(new Date(), zone);
+  const past = seesPastReports(activeMembership.roles);
+  const itemsStart = past ? startOfWeek(new Date(), zone) : startOfToday;
 
   const [totalOrders, completedOrders, revenueResult, statusBreakdown, topItemsRaw] =
     await Promise.all([
@@ -66,7 +68,7 @@ export default async function ReportsPageRoute() {
         where: {
           order: {
             churchId,
-            createdAt: { gte: weekStart },
+            createdAt: { gte: itemsStart },
           },
         },
         _sum: { quantity: true },
@@ -107,6 +109,7 @@ export default async function ReportsPageRoute() {
       <ReportsPage
         initialData={initialData}
         churchId={churchId}
+        todayOnly={!past}
         canExport={activeMembership.roles.some((role) => STAFF_UP.includes(role))}
       />
     </div>
