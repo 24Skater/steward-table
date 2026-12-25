@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getChannelBreakdown, getMinistryRollup } from "@/lib/fundraisers/reporting";
 import { getKitchenRevenue } from "@/lib/kitchens/reporting";
+import { STAFF_UP } from "@/lib/rbac/nav";
 import { startOfDay, startOfWeek } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus } from "@prisma/client";
@@ -103,7 +104,11 @@ export default async function ReportsPageRoute() {
   return (
     <div className="flex flex-col h-full">
       <TopBar title="Reports" />
-      <ReportsPage initialData={initialData} churchId={churchId} />
+      <ReportsPage
+        initialData={initialData}
+        churchId={churchId}
+        canExport={activeMembership.roles.some((role) => STAFF_UP.includes(role))}
+      />
     </div>
   );
 }

@@ -50,6 +50,7 @@ export interface ReportsData {
 interface ReportsPageProps {
   initialData: ReportsData;
   churchId: string;
+  canExport: boolean;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -285,7 +286,7 @@ function ChannelBreakdownTable({ rows }: { rows: ChannelBreakdownItem[] }) {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ReportsPage({ initialData, churchId }: ReportsPageProps) {
+export function ReportsPage({ initialData, churchId, canExport }: ReportsPageProps) {
   const [range, setRange] = useState<ReportsRange>("today");
   const [data, setData] = useState<ReportsData>(initialData);
   const [loading, setLoading] = useState(false);
@@ -350,13 +351,15 @@ export function ReportsPage({ initialData, churchId }: ReportsPageProps) {
             </button>
           ))}
         </div>
-        <a
-          href={`/api/orders/export?range=${range}`}
-          download
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
-        >
-          Export CSV
-        </a>
+        {canExport && (
+          <a
+            href={`/api/orders/export?range=${range}`}
+            download
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+          >
+            Export CSV
+          </a>
+        )}
       </div>
 
       {/* Metric cards — 1col → 2col → 4col */}
