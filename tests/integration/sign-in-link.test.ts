@@ -12,6 +12,8 @@ import { type Church, cleanUp, makeChurch, raw } from "./two-churches";
  */
 const mocks = vi.hoisted(() => {
   process.env.RESEND_API_KEY = "re_test";
+  process.env.GOOGLE_CLIENT_ID = "test-id";
+  process.env.GOOGLE_CLIENT_SECRET = "test-secret";
   process.env.AUTH_TRUST_HOST = "true";
   process.env.NEXTAUTH_SECRET = "test-secret";
   return { headers: new Headers() };

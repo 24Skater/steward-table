@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { auth, signIn } from "@/lib/auth";
+import { isGoogleOffered } from "@/lib/auth/google";
 import { safePath } from "@/lib/auth/safe-path";
 import { isLocalPasswordLoginAllowed, isSsoConfigured, ssoButtonLabel } from "@/lib/auth/sso";
 import type { Route } from "next";
@@ -40,6 +41,7 @@ export default async function SignInPage({
 
   const sso = isSsoConfigured();
   const passwords = isLocalPasswordLoginAllowed();
+  const google = isGoogleOffered();
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
@@ -63,7 +65,9 @@ export default async function SignInPage({
             <CardDescription className="text-slate-500">
               {sso
                 ? "Use single sign-on, or the email and password you already had."
-                : "Use your email and password or continue with Google."}
+                : google
+                  ? "Use your email and password or continue with Google."
+                  : "Use your email and password, or a sign-in link."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -184,20 +188,22 @@ export default async function SignInPage({
             </div>
 
             {/* Google sign-in */}
-            <form
-              action={async () => {
-                "use server";
-                await signIn("google", { redirectTo: destination });
-              }}
-            >
-              <Button
-                type="submit"
-                variant="outline"
-                className="w-full h-11 border-slate-300 text-slate-700 hover:bg-slate-50 font-medium"
+            {google && (
+              <form
+                action={async () => {
+                  "use server";
+                  await signIn("google", { redirectTo: destination });
+                }}
               >
-                Continue with Google
-              </Button>
-            </form>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  className="w-full h-11 border-slate-300 text-slate-700 hover:bg-slate-50 font-medium"
+                >
+                  Continue with Google
+                </Button>
+              </form>
+            )}
 
             {/* Magic link */}
             <form

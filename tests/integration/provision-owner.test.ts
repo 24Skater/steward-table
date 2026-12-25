@@ -45,7 +45,7 @@ const PASSWORD = "squatter-password";
 const ISSUER = "https://id.example.test";
 
 /** Steward ID as Auth.js calls it: discovery, then a token for this verified address. */
-async function identityProvider(url: string, email: string) {
+async function identityProvider(url: string, email: string, nonce: string) {
   if (url.endsWith("/.well-known/openid-configuration")) {
     return Response.json({
       issuer: ISSUER,
@@ -56,7 +56,7 @@ async function identityProvider(url: string, email: string) {
     });
   }
   const { privateKey } = await generateKeyPair("RS256");
-  const idToken = await new SignJWT({ email, email_verified: true })
+  const idToken = await new SignJWT({ email, email_verified: true, nonce })
     .setProtectedHeader({ alg: "RS256" })
     .setIssuer(ISSUER)
     .setAudience("table")
@@ -74,10 +74,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
   const sent: string[] = [];
   let count = 0;
   let ssoAddress = "";
+  let ssoNonce = "";
 
   beforeAll(() => {
     vi.stubGlobal("fetch", async (url: unknown, init: { body: string }) => {
-      if (String(url).startsWith(ISSUER)) return identityProvider(String(url), ssoAddress);
+      if (String(url).startsWith(ISSUER))
+        return identityProvider(String(url), ssoAddress, ssoNonce);
       sent.push(JSON.parse(init.body).html);
       return new Response("{}");
     });
@@ -146,9 +148,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     ssoAddress = email;
     at(org);
     mocks.jar.clear();
-    await signIn("auth0", { redirect: false });
+    const sent = new URL(await signIn("auth0", { redirect: false }));
+    ssoNonce = sent.searchParams.get("nonce") ?? "";
     const headers = new Headers({ host: hostOf(org.slug), cookie: cookieOf([...mocks.jar]) });
-    const back = `https://${hostOf(org.slug)}/auth/callback/auth0?code=c`;
+    const state = sent.searchParams.get("state");
+    const back = `https://${hostOf(org.slug)}/auth/callback/auth0?code=c&state=${state}`;
     return cookiesOf(await authGet(new NextRequest(back, { headers })));
   }
 

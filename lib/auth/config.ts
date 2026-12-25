@@ -13,6 +13,7 @@ import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import Resend from "next-auth/providers/resend";
 import { z } from "zod";
+import { isGoogleOffered } from "./google";
 import {
   type SsoProfileClaims,
   decideSsoSignIn,
@@ -78,7 +79,7 @@ async function mayEmailLink(to: string): Promise<boolean> {
 /**
  * The providers this deployment offers.
  *
- * Built from the environment rather than listed flat, because two of them are
+ * Built from the environment rather than listed flat, because three of them are
  * conditional and a provider that is registered but unconfigured fails at the
  * redirect rather than at boot - on somebody else's domain, with an error page
  * this codebase cannot improve.
@@ -89,15 +90,20 @@ async function mayEmailLink(to: string): Promise<boolean> {
  */
 function buildProviders(): Provider[] {
   const providers: Provider[] = [
-    Google({
-      clientId: process.env.GOOGLE_CLIENT_ID,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    }),
     Resend({
       apiKey: process.env.RESEND_API_KEY,
       from: `Steward · Table <${defaultSenderAddress("noreply")}>`,
     }),
   ];
+
+  if (isGoogleOffered()) {
+    providers.push(
+      Google({
+        clientId: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      }),
+    );
+  }
 
   const sso = ssoConfig();
   if (sso) {
@@ -106,6 +112,8 @@ function buildProviders(): Provider[] {
         issuer: sso.issuer,
         clientId: sso.clientId,
         clientSecret: sso.clientSecret,
+        // Auth.js checks only PKCE unless told otherwise.
+        checks: ["pkce", "state", "nonce"],
         // Linking by address is safe here *only* because `signIn` below refuses
         // any profile whose address the provider has not verified. Removing
         // that check without also removing this flag would let anyone who can
