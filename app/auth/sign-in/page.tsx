@@ -12,6 +12,18 @@ import { redirect } from "next/navigation";
 
 const DEFAULT_REDIRECT = "/orders" satisfies Route;
 
+/** A new church's owner has no earlier way in, so name the ones this server offers. */
+function googleNotLinked(): string {
+  const ways = [
+    isSsoConfigured() ? `“${ssoButtonLabel()}”` : null,
+    process.env.RESEND_API_KEY ? "the emailed link" : null,
+  ].filter(Boolean);
+  const next = ways.length
+    ? `Use ${ways.join(" or ")} below.`
+    : "Sign in another way, or tell your administrator.";
+  return `That address is not connected to Google here. ${next}`;
+}
+
 export default async function SignInPage({
   searchParams,
 }: {
@@ -61,7 +73,7 @@ export default async function SignInPage({
                 {error === "CredentialsSignin"
                   ? "Incorrect email or password."
                   : error === "OAuthAccountNotLinked"
-                    ? "An account already exists with that email. Sign in with your original method."
+                    ? googleNotLinked()
                     : error === "AccessDenied"
                       ? "That address is not verified with the identity provider yet. Verify it there, or sign in below the way you did before."
                       : error === "Configuration"

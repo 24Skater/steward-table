@@ -16,6 +16,9 @@ vi.mock("@/lib/db", () => ({
   db: { ...mocks, $transaction: (run: (tx: typeof mocks) => unknown) => run(mocks) },
 }));
 
+// The owner is covered against a real database, in tests/integration/provision-owner.test.ts.
+vi.mock("@/lib/platform/grant-owner", () => ({ ensureOwner: vi.fn() }));
+
 import { POST } from "@/app/api/internal/provision/route";
 
 const TOKEN = "stw_svc_table_1a2b3c4d5e6f";
