@@ -4,6 +4,44 @@ import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { retryRefunds } from "@/lib/payments/retry-refunds";
 import { type NextRequest, NextResponse } from "next/server";
 
+// A request that failed half way is asked for again within minutes, if at all.
+const HALF_PLACED_HOURS = 1;
+
+/**
+ * Cancels orders saved and never sent on, which would otherwise hold their pickup time
+ * for good. Card drafts stop holding one by themselves.
+ */
+async function cancelHalfPlaced(now: number): Promise<number> {
+  const drafts = (await (db.order.findMany as PrismaBypass)({
+    where: {
+      status: "DRAFT",
+      createdAt: { lt: new Date(now - HALF_PLACED_HOURS * 60 * 60 * 1000) },
+      payments: { none: { OR: [{ method: "STRIPE_CARD" }, { status: "CAPTURED" }] } },
+    },
+    select: { id: true },
+    take: 100,
+    // Cross-tenant on purpose: the sweep serves every church and returns only counts.
+    _bypassTenancyCheck: true,
+  })) as Array<{ id: string }>;
+  let canceled = 0;
+  for (const { id } of drafts) {
+    try {
+      await transition(id, "CANCELED", {
+        reason: "No-show sweep: the order was never placed",
+        onlyFrom: ["DRAFT"],
+        queue: effectQueue,
+      });
+      canceled++;
+    } catch (err) {
+      // Placed since the list was read: nothing to cancel.
+      if (!(err instanceof InvalidTransitionError)) {
+        console.error("[no-show-sweep] could not cancel", { orderId: id, err });
+      }
+    }
+  }
+  return canceled;
+}
+
 // Canceling refunds the customer: an order left this long may well have been collected.
 const NO_SHOW_SWEEP_MAX_WAIT_DAYS = 7;
 
@@ -72,5 +110,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({ swept, skipped, errors, ...(await retryRefunds()) });
+  const halfPlaced = await cancelHalfPlaced(now);
+
+  return NextResponse.json({ swept, skipped, errors, halfPlaced, ...(await retryRefunds()) });
 }

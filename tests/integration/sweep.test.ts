@@ -190,6 +190,46 @@ describe.skipIf(!process.env.DATABASE_URL)("no-show sweep", () => {
     expect([await paymentOf(first), await paymentOf(second)]).toEqual(["REFUNDED", "REFUNDED"]);
   });
 
+  it("cancels an unpaid order left half-placed, after an hour, and no other draft", async () => {
+    const draft = async (
+      ago: number,
+      method: "CASH" | "PAY_ON_PICKUP" | "STRIPE_CARD",
+      status: "PENDING" | "CAPTURED" = "PENDING",
+    ) => {
+      const order = await raw.order.create({
+        data: {
+          churchId: church.churchId,
+          catalogId: church.catalogId,
+          customerId,
+          number: ++number,
+          channel: "ONLINE",
+          fulfillment: "PICKUP",
+          status: "DRAFT",
+          currency: "USD",
+          subtotal: 1000,
+          tax: 0,
+          total: 1000,
+          receiptLanguageVersion: 1,
+          createdAt: new Date(Date.now() - ago),
+          payments: { create: { method, status, amount: 1000, currency: "USD" } },
+        },
+      });
+      return order.id;
+    };
+    const left = await draft(HOUR + MINUTE, "PAY_ON_PICKUP");
+    const cashDue = await draft(DAY, "CASH");
+    const fresh = await draft(HOUR - MINUTE, "PAY_ON_PICKUP");
+    const paid = await draft(DAY, "CASH", "CAPTURED");
+    const card = await draft(DAY, "STRIPE_CARD");
+
+    await run();
+
+    expect(await statusOf(left)).toBe("CANCELED");
+    expect(await statusOf(cashDue)).toBe("CANCELED");
+    // Someone may still ask for it again, has taken money for it, or can still pay by card.
+    for (const id of [fresh, paid, card]) expect(await statusOf(id)).toBe("DRAFT");
+  });
+
   it("limits how many refunds one run makes", async () => {
     for (let i = 0; i < 30; i++) await unrefunded(HOUR);
 
