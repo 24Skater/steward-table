@@ -12,7 +12,9 @@ const SIGN_OUT = 'href="/auth/signout?callbackUrl=/auth/sign-in"';
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/orders" }));
 vi.mock("@/lib/auth", () => ({
-  auth: async () => ({ user: { id: "u1", memberships: [{ churchId: "c", status: "ACTIVE" }] } }),
+  auth: async () => ({
+    user: { id: "u1", memberships: [{ churchId: "c", status: "ACTIVE", roles: ["OWNER"] }] },
+  }),
 }));
 vi.mock("@/lib/db", () => ({ db: { church: { findUnique: async () => ({ name: "Grace" }) } } }));
 vi.mock("@/lib/auth/actions", () => ({ signOutAction: async () => {} }));
@@ -21,7 +23,8 @@ vi.mock("@/components/layout/command-palette", () => ({ CommandPalette: () => nu
 
 // A read-only church's POSTs to a page are refused, and a server action is one.
 describe("signing out", () => {
-  const render = (hosted: boolean) => renderToStaticMarkup(createElement(Sidebar, { hosted }));
+  const render = (hosted: boolean) =>
+    renderToStaticMarkup(createElement(Sidebar, { roles: [], hosted }));
 
   it("goes to the sign-in routes, which the gate leaves alone, when a console is configured", () => {
     const html = render(true);

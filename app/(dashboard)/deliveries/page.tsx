@@ -2,6 +2,7 @@ import { TopBar } from "@/components/layout/top-bar";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { formatIn } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
@@ -79,6 +80,7 @@ export default async function DeliveriesPage() {
     (m: SessionMembership) => m.status === "ACTIVE",
   );
   if (!membership) redirect("/auth/sign-in");
+  if (!(await mayHandleCustomers(session.user.id, membership))) redirect("/");
 
   const churchId = membership.churchId;
   const zone = await churchZone(churchId);

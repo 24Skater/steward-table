@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { churchDay, startOfDay, startOfMonth, wallTime } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { OrderStatus, Prisma } from "@prisma/client";
@@ -27,7 +28,8 @@ export async function GET(req: NextRequest) {
     churchId: membership.churchId,
     roles: membership.roles,
   });
-  if (!rbac.allowed) {
+  // The file has a row per customer, which viewers' reports never do.
+  if (!rbac.allowed || !(await mayHandleCustomers(session.user.id, membership))) {
     return new Response("Forbidden", { status: 403 });
   }
 

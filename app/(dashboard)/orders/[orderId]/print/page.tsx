@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { formatIn } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { FulfillmentType, OrderStatus, PaymentMethod } from "@prisma/client";
@@ -62,6 +63,7 @@ export default async function PrintReceiptPage({
 
   const activeMembership = session.user.memberships?.find((m) => m.status === "ACTIVE");
   if (!activeMembership) redirect("/auth/sign-in");
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const { churchId } = activeMembership;
   const zone = await churchZone(churchId);

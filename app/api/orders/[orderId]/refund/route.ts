@@ -54,7 +54,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
     outcome = await settleRefund(retryRefundId);
   } else {
     // REFUNDED too: an order can be marked so while some of its money is still here.
-    if (order.status !== "COMPLETED" && order.status !== "REFUNDED") {
+    // CANCELED only once its refund has failed: until then it is sent by itself.
+    const failed = order.refunds.some((r) => r.status === "FAILED");
+    if (
+      !["COMPLETED", "REFUNDED"].includes(order.status) &&
+      !(order.status === "CANCELED" && failed)
+    ) {
       return error("Only COMPLETED orders can be refunded", 422);
     }
     if (!Number.isInteger(expectedRefundedCents)) {

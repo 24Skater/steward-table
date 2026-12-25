@@ -673,7 +673,7 @@ export function ItemsLibrary({ items: initialItems }: ItemsLibraryProps) {
           )}
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-lg border border-slate-200 bg-white overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50">

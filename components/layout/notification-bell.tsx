@@ -30,7 +30,7 @@ function relativeTime(isoString: string): string {
   return `${days}d ago`;
 }
 
-function NotificationIcon({ type }: { type: string }) {
+export function NotificationIcon({ type }: { type: string }) {
   if (type === "new_order" || type === "order") {
     return <ShoppingBag size={14} className="shrink-0 text-blue-400 mt-0.5" aria-hidden="true" />;
   }
@@ -38,6 +38,9 @@ function NotificationIcon({ type }: { type: string }) {
     return (
       <AlertTriangle size={14} className="shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
     );
+  }
+  if (type === "refund_failed") {
+    return <AlertTriangle size={14} className="shrink-0 text-red-400 mt-0.5" aria-hidden="true" />;
   }
   // status_update and anything else
   return <CheckCircle size={14} className="shrink-0 text-emerald-400 mt-0.5" aria-hidden="true" />;
@@ -154,7 +157,7 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute bottom-full left-0 mb-2 w-80 rounded-lg border border-slate-700 bg-slate-800 shadow-xl z-50">
+        <div className="absolute bottom-full left-0 mb-2 w-[14.5rem] md:w-80 rounded-lg border border-slate-700 bg-slate-800 shadow-xl z-50">
           {/* Header with mark-all-read at the top */}
           <div className="flex items-center justify-between px-3 py-2 border-b border-slate-700">
             <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">

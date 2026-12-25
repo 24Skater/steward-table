@@ -294,6 +294,17 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 - **Guest orders and customers.** A guest order no longer changes the customer already
   stored under that phone number. The order page no longer offers to text a sign-in link
   to the guest's phone. Drivers and viewers no longer have the kitchen screens.
+- **Customer details are for those who serve customers.** Viewers no longer see the
+  orders list, order pages, customers, deliveries, the drivers page or the orders
+  export. Cooks keep the kitchen screens and drivers their own deliveries (at `/d`, where
+  signing in now takes them), and neither sees orders or customers. A volunteer coordinator or treasurer who needs the orders
+  list or its export should be given the Staff role on the Team page. Staff can also
+  take orders and refund up to the cap.
+- **Tell Stripe to report failed refunds.** In your Stripe webhook, also tick
+  `charge.refund.updated` and `refund.failed`. A refund that fails later then shows on
+  the order, so it can be sent again. Without them the order goes on saying refunded.
+  Customers already emailed that they were refunded are not written to again, so tell
+  them yourself if that refund failed.
 - **Old invitations.** Invitation emails sent before this version link to a page
   that does not exist. Revoke those invitations on the Team page and invite again.
 

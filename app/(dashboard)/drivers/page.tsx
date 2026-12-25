@@ -45,6 +45,8 @@ export default async function DriversPageRoute() {
 
   const isDriver = membership.roles.includes("DRIVER");
   const canAssign = assignResult.allowed;
+  // Anyone else would see every delivery's name and address.
+  if (!canAssign && !isDriver) redirect("/");
 
   const [rawOrders, rawDrivers] = await Promise.all([
     // Fetch active DELIVERY orders

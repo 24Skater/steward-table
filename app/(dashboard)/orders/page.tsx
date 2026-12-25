@@ -3,6 +3,7 @@ import { OrdersPage } from "@/components/orders";
 import type { DriverOption, OrderRowData } from "@/components/orders";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { startOfDay } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import { redirect } from "next/navigation";
@@ -30,6 +31,11 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
   const activeMembership = session.user.memberships?.find((m) => m.status === "ACTIVE");
   if (!activeMembership) {
     redirect("/auth/sign-in");
+  }
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) {
+    // Never "/": it leads to sign-in, which sends somebody signed in back here.
+    const { roles } = activeMembership;
+    redirect(roles.includes("COOK") ? "/kitchen" : roles.includes("DRIVER") ? "/d" : "/reports");
   }
 
   const { churchId } = activeMembership;

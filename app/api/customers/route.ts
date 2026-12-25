@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
-import { can } from "@/lib/rbac/can";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { type NextRequest, NextResponse } from "next/server";
 
 const DEFAULT_LIMIT = 25;
@@ -24,15 +24,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { churchId, roles } = activeMembership;
+  const { churchId } = activeMembership;
 
-  // 3. Permission check — any role that can read customers
-  const permission = await can("customer.read", {
-    userId: session.user.id,
-    churchId,
-    roles,
-  });
-  if (!permission.allowed) {
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

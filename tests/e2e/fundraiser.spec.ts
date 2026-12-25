@@ -26,25 +26,25 @@ test.describe("Fundraiser routes", () => {
   });
 });
 
-// The full journey needs a signed-in admin against a seeded database. It runs
-// only when E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD are set (same dev stack the
-// other specs assume, plus a real admin account).
-const adminEmail = process.env.E2E_ADMIN_EMAIL;
-const adminPassword = process.env.E2E_ADMIN_PASSWORD;
+// The full journey needs the demo churches (`pnpm db:seed:multi`) and signs in as
+// their seeded owner, or as whoever E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD name.
+const adminEmail = process.env.E2E_ADMIN_EMAIL ?? "owner@gracefellowship.demo";
+const adminPassword = process.env.E2E_ADMIN_PASSWORD ?? "demo1234";
 
 test.describe("fundraiser volunteer flow", () => {
-  test.skip(
-    !adminEmail || !adminPassword,
-    "Set E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD to run the seeded journey",
-  );
-
   test("wizard → publish → volunteer link → order → kitchen", async ({ page, browser }) => {
     // 1. Sign in as an ADMIN
     await page.goto("/auth/sign-in");
-    await page.getByLabel("Email").fill(adminEmail as string);
-    await page.getByLabel("Password").fill(adminPassword as string);
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await page.getByLabel("Email").first().fill(adminEmail);
+    await page.getByLabel("Password").fill(adminPassword);
+    await page.getByRole("button", { name: /^sign in$/i }).click();
     await page.waitForURL((url) => !url.pathname.includes("/auth/sign-in"));
+
+    // Delivery is off until the church turns it on; step 5 needs it offered.
+    const saved = await page.request.patch("/api/settings/fulfillment", {
+      data: { deliveryEnabled: true },
+    });
+    expect(saved.ok()).toBe(true);
 
     // 2. Create + publish a fundraiser through the wizard
     await page.goto("/fundraisers/new");
@@ -83,10 +83,26 @@ test.describe("fundraiser volunteer flow", () => {
       volunteerPage.getByRole("button", { name: /Delivery \(3\+ items\)/ }),
     ).toBeDisabled();
 
-    // 6. Kitchen sees the order
+    // 6. Staff confirm it, which is what puts an order on the kitchen screen
+    await page.goto("/orders");
+    const row = page.getByRole("row", { name: /Hermana Rosa/ }).first();
+    await row.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Send to kitchen" })).toBeVisible();
+
+    // 7. Kitchen sees the order
     await page.goto("/kitchen");
-    await expect(page.getByText("Hermana Rosa")).toBeVisible();
+    await page.getByRole("link", { name: /Main Kitchen/ }).click();
+    await expect(page.getByText("Hermana Rosa").first()).toBeVisible();
 
     await volunteerContext.close();
+
+    // Close it again: the other browser tests shop the seeded menu.
+    const token = new URL(linkUrl as string).pathname.split("/").pop();
+    const sale = await (await page.request.get(`/api/v/${token}/catalog`)).json();
+    const closed = await page.request.patch(`/api/catalogs/${sale.id}/status`, {
+      data: { status: "CLOSED" },
+    });
+    expect(closed.ok()).toBe(true);
+    await page.request.patch("/api/settings/fulfillment", { data: { deliveryEnabled: false } });
   });
 });

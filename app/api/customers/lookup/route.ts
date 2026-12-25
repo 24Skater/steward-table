@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { can } from "@/lib/rbac/can";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
@@ -15,14 +15,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const { churchId, roles } = membership;
+  const { churchId } = membership;
 
-  const permission = await can("customer.read", {
-    userId: session.user.id,
-    churchId,
-    roles,
-  });
-  if (!permission.allowed) {
+  if (!(await mayHandleCustomers(session.user.id, membership))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

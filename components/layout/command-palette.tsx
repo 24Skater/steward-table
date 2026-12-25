@@ -1,39 +1,53 @@
 "use client";
 
+import type { Role } from "@/lib/auth/types";
+import { ADMIN_UP, type NavLink, STAFF_UP, linksFor } from "@/lib/rbac/nav";
 import { Command } from "cmdk";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-interface NavItem {
-  label: string;
+interface NavItem extends NavLink {
   shortcut?: string;
-  href: string;
   group: string;
 }
 
+const go = (label: string, href: string, only?: Role[]): NavItem => ({
+  group: "Navigate",
+  label,
+  href,
+  only,
+});
+const setting = (label: string, href: string): NavItem => ({
+  group: "Settings",
+  label,
+  href,
+  only: ADMIN_UP,
+});
+
 const NAV_ITEMS: NavItem[] = [
-  { group: "Navigate", label: "Dashboard", href: "/" },
-  { group: "Navigate", label: "Orders", href: "/orders" },
-  { group: "Navigate", label: "Kitchen Display", href: "/kitchen" },
-  { group: "Navigate", label: "Deliveries", href: "/deliveries" },
-  { group: "Navigate", label: "Customers", href: "/customers" },
-  { group: "Navigate", label: "Menu / Catalog", href: "/menu" },
-  { group: "Navigate", label: "Inventory", href: "/inventory" },
-  { group: "Navigate", label: "Reports", href: "/reports" },
-  { group: "Navigate", label: "Drivers", href: "/drivers" },
-  { group: "Navigate", label: "Team", href: "/team" },
-  { group: "Settings", label: "Church Settings", href: "/settings/church" },
-  { group: "Settings", label: "Payment Settings", href: "/settings/payment" },
-  { group: "Settings", label: "Delivery Zones", href: "/settings/delivery" },
-  { group: "Settings", label: "Notifications", href: "/settings/notifications" },
-  { group: "Settings", label: "Staff & Roles", href: "/settings/staff" },
-  { group: "Settings", label: "Receipt & Tax", href: "/settings/receipt" },
-  { group: "Settings", label: "Audit Log", href: "/settings/audit" },
+  go("Dashboard", "/"),
+  go("Orders", "/orders", STAFF_UP),
+  go("Kitchen Display", "/kitchen", [...STAFF_UP, "COOK"]),
+  go("My deliveries", "/d", ["DRIVER"]),
+  go("Deliveries", "/deliveries", STAFF_UP),
+  go("Customers", "/customers", STAFF_UP),
+  go("Menu / Catalog", "/menu", ADMIN_UP),
+  go("Inventory", "/inventory"),
+  go("Reports", "/reports"),
+  go("Drivers", "/drivers", [...STAFF_UP, "DRIVER"]),
+  go("Team", "/team", ADMIN_UP),
+  setting("Church Settings", "/settings/church"),
+  setting("Payment Settings", "/settings/payment"),
+  setting("Delivery Zones", "/settings/delivery"),
+  setting("Notifications", "/settings/notifications"),
+  setting("Staff & Roles", "/settings/staff"),
+  setting("Receipt & Tax", "/settings/receipt"),
+  setting("Audit Log", "/settings/audit"),
   { group: "Settings", label: "My Profile", href: "/profile" },
 ];
 
-export function CommandPalette() {
+export function CommandPalette({ roles }: { roles: Role[] }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
 
@@ -55,7 +69,8 @@ export function CommandPalette() {
     router.push(href as Route);
   }
 
-  const groups = Array.from(new Set(NAV_ITEMS.map((i) => i.group)));
+  const offered = linksFor(NAV_ITEMS, roles);
+  const groups = Array.from(new Set(offered.map((i) => i.group)));
 
   return (
     <>
@@ -98,21 +113,23 @@ export function CommandPalette() {
                 heading={group}
                 className="**:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:text-slate-400 **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-wide"
               >
-                {NAV_ITEMS.filter((i) => i.group === group).map((item) => (
-                  <Command.Item
-                    key={item.href}
-                    value={item.label}
-                    onSelect={() => handleSelect(item.href)}
-                    className="flex cursor-pointer items-center rounded-md px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 data-[selected=true]:bg-slate-100 data-[selected=true]:text-slate-900 transition-colors"
-                  >
-                    <span className="flex-1">{item.label}</span>
-                    {item.shortcut && (
-                      <kbd className="ml-auto text-xs text-slate-400 font-mono">
-                        {item.shortcut}
-                      </kbd>
-                    )}
-                  </Command.Item>
-                ))}
+                {offered
+                  .filter((i) => i.group === group)
+                  .map((item) => (
+                    <Command.Item
+                      key={item.href}
+                      value={item.label}
+                      onSelect={() => handleSelect(item.href)}
+                      className="flex cursor-pointer items-center rounded-md px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 data-[selected=true]:bg-slate-100 data-[selected=true]:text-slate-900 transition-colors"
+                    >
+                      <span className="flex-1">{item.label}</span>
+                      {item.shortcut && (
+                        <kbd className="ml-auto text-xs text-slate-400 font-mono">
+                          {item.shortcut}
+                        </kbd>
+                      )}
+                    </Command.Item>
+                  ))}
               </Command.Group>
             ))}
           </Command.List>

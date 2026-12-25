@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { contactOf } from "@/lib/orders/order-contact";
 import { refundSummary } from "@/lib/payments/refund-summary";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { churchZone } from "@/lib/time/church-zone";
 import { notFound, redirect } from "next/navigation";
 
@@ -21,6 +22,7 @@ export default async function OrderDetailPage({
 
   const activeMembership = session.user.memberships?.find((m) => m.status === "ACTIVE");
   if (!activeMembership) redirect("/auth/sign-in");
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const { churchId } = activeMembership;
 

@@ -209,14 +209,14 @@ export function CatalogList({ initialCatalogs, churchId }: CatalogListProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Catalogs</h1>
           <p className="text-slate-500 text-sm mt-0.5">
             Manage your sales, menus, and event catalogs.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setCreateOpen(true)}>
             <Plus size={16} className="mr-2" />
             New Catalog
@@ -261,7 +261,7 @@ export function CatalogList({ initialCatalogs, churchId }: CatalogListProps) {
           </Button>
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-lg border border-slate-200 bg-white overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50">

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { effectQueue } from "@/lib/orders/effect-queue";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
+import { recordFailedRefund } from "@/lib/payments/failed-refund";
 import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
 import type { OrderStatus } from "@prisma/client";
@@ -31,8 +32,11 @@ export async function POST(req: NextRequest) {
     currency?: string;
   };
 
-  const churchId = session.metadata?.churchId;
-  const orderId = session.metadata?.orderId;
+  // A refund carries no order of ours, only the payment it returns. Like the metadata,
+  // this is unverified and only chooses the secret to verify with.
+  const { churchId, orderId } = REFUND_EVENTS.has(rawEvent.type)
+    ? await orderOfPayment(session.payment_intent)
+    : (session.metadata ?? {});
 
   if (!churchId || !orderId) {
     // Not a Steward Table event — ignore silently
@@ -81,6 +85,11 @@ export async function POST(req: NextRequest) {
         await handlePaymentFailed(event.data.object as Stripe.PaymentIntent, orderId);
         break;
 
+      case "charge.refund.updated":
+      case "refund.failed":
+        await handleRefundEvent(event.data.object as Stripe.Refund, orderId);
+        break;
+
       default:
         // Unhandled event type — log to webhook_events for audit
         break;
@@ -105,6 +114,26 @@ export async function POST(req: NextRequest) {
   }).catch(() => null);
 
   return NextResponse.json({ received: true });
+}
+
+const REFUND_EVENTS = new Set(["charge.refund.updated", "refund.failed"]);
+
+async function orderOfPayment(intent: unknown): Promise<{ orderId?: string; churchId?: string }> {
+  if (typeof intent !== "string") return {};
+  const payment = await db.payment.findFirst({
+    where: { externalId: intent, method: { in: ["STRIPE_CARD", "STRIPE_OTHER"] } },
+    select: { orderId: true, order: { select: { churchId: true } } },
+  });
+  return payment ? { orderId: payment.orderId, churchId: payment.order.churchId } : {};
+}
+
+async function handleRefundEvent(refund: Stripe.Refund, orderId: string): Promise<void> {
+  if (refund.status !== "failed" && refund.status !== "canceled") return;
+  await recordFailedRefund(orderId, {
+    id: refund.id,
+    amount: refund.amount,
+    rowId: refund.metadata?.refundId,
+  });
 }
 
 async function handleCheckoutCompleted(
