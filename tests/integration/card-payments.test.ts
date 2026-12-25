@@ -232,25 +232,112 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(order.payments[0]?.status).toBe("PENDING");
   });
 
-  it("asks the guest to start over when Stripe will not open the page", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.checkout.mockRejectedValueOnce(
-      new Stripe.errors.StripeInvalidRequestError({
-        type: "invalid_request_error",
-        param: "expires_at",
-        message: "too soon",
-      }),
-    );
+  /** A church with room for one order at noon, and a card checkout for that time. */
+  async function oneAtNoon(key: string) {
+    const slots = await makeChurch();
+    await raw.churchSettings.update({
+      where: { churchId: slots.churchId },
+      data: { brandTokens: { maxOrdersPerSlot: 1 } },
+    });
+    const items = [line({ itemId: slots.itemId, catalogId: slots.catalogId })];
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const sent = cart({
+      churchSlug: slots.slug,
+      items,
+      scheduledFor: `${day}T12:00:00`,
+      email: "ana@example.org",
+      clientRequestId: key,
+    });
+    const saved = () =>
+      raw.order.findFirstOrThrow({
+        where: { churchId: slots.churchId, clientRequestId: key },
+        include: { payments: true },
+      });
+    const payCash = () =>
+      guestOrder(
+        post("/api/storefront/orders", { ...sent, paymentMethod: "cash", clientRequestId: null }),
+      );
+    return { churchId: slots.churchId, sent, saved, payCash };
+  }
 
-    const res = await checkout(cart({ clientRequestId: "key-refused" }));
+  const refusal = (name: keyof typeof Stripe.errors, raw: Record<string, unknown> = {}) =>
+    new (Stripe.errors[name] as typeof Stripe.errors.StripeAPIError)({
+      type: "api_error",
+      message: "refused",
+      requestId: "req_1",
+      ...raw,
+    } as never);
+
+  async function refused(key: string, error: Error) {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.checkout.mockRejectedValueOnce(error);
+    const church = await oneAtNoon(key);
+    const res = await checkout(church.sent);
+    const logged = [...log.mock.calls];
+    log.mockRestore();
+    return { ...church, res, logged, answer: (await res.json()).error as string };
+  }
+
+  it.each([
+    "StripeInvalidRequestError",
+    "StripeAuthenticationError",
+    "StripePermissionError",
+  ] as const)("gives the order up, and its place, on %s", async (name) => {
+    const { res, answer, saved, payCash, churchId, logged } = await refused(
+      `no-page-${name}`,
+      refusal(name, { param: "expires_at" }),
+    );
 
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toBe("Reload the page and order again.");
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("payment page"),
-      expect.objectContaining({ param: "expires_at" }),
-    );
+    expect(answer).toBe("Reload the page and order again.");
+    expect((await saved()).status).toBe("CANCELED");
+    expect(await raw.emailLog.count({ where: { churchId } })).toBe(0);
+    expect((await payCash()).status).toBe(201);
+    expect(logged[0]?.[1]).toMatchObject({ churchId, requestId: "req_1", param: "expires_at" });
+  });
+
+  it("asks for the email again, and takes the corrected form to payment", async () => {
+    const error = refusal("StripeInvalidRequestError", { param: "customer_email" });
+    const { res, answer, sent } = await refused("bad-email", error);
+    expect(res.status).toBe(400);
+    expect(answer).toBe("Check your email address and try again.");
+
+    const corrected = { ...sent, email: "ana@example.com", clientRequestId: "good-email" };
+    expect((await checkout(corrected)).status).toBe(200);
+  });
+
+  it("keeps the order while its payment page is still opening", async () => {
+    const error = refusal("StripeInvalidRequestError", { code: "idempotency_key_in_use" });
+    const { res, answer, saved } = await refused("in-use", error);
+    expect(res.status).toBe(409);
+    expect(answer).toBe("Your payment page is opening. Try again in a moment.");
+    expect((await saved()).status).toBe("DRAFT");
+  });
+
+  it.each(["StripeConnectionError", "StripeAPIError", "StripeRateLimitError"] as const)(
+    "keeps the order on %s, for a page may exist",
+    async (name) => {
+      const { res, saved } = await refused(`maybe-${name}`, refusal(name));
+      expect(res.status).toBe(409);
+      expect((await saved()).status).toBe("DRAFT");
+    },
+  );
+
+  it("keeps an order whose payment page is already open, whatever Stripe says later", async () => {
+    const { sent, saved } = await oneAtNoon("opened");
+    expect((await checkout(sent)).status).toBe(200);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.checkout.mockRejectedValueOnce(refusal("StripeAuthenticationError"));
+
+    expect((await checkout(sent)).status).toBe(409);
+
+    expect((await saved()).status).toBe("DRAFT");
     log.mockRestore();
+  });
+
+  it("does not hide an error that is not Stripe's", async () => {
+    mocks.checkout.mockRejectedValueOnce(new Error("disk full"));
+    await expect(checkout(cart())).rejects.toThrow("disk full");
   });
 
   it("counts the page's life from when the order was saved, however late it is asked", async () => {

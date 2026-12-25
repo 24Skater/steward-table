@@ -1,12 +1,14 @@
 import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
 import { createStorefrontOrder } from "@/lib/orders/create-storefront-order";
+import { quietQueue } from "@/lib/orders/effect-queue";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { orderContact } from "@/lib/orders/order-contact";
 import { openPaymentPage } from "@/lib/orders/payment-page";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { isUniqueViolation, placedBefore } from "@/lib/orders/placed-before";
 import { checkShopperOrder } from "@/lib/orders/shopper-order";
+import { transition } from "@/lib/orders/transitions";
 import { addressFor, onOwnHost } from "@/lib/platform/church-host";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
 import { instantOf } from "@/lib/time/church-time";
@@ -88,6 +90,52 @@ async function freeOrder(
   return orderPlaced(result.orderId, body);
 }
 
+/** With these Stripe has surely made no payment page for the order. */
+const MADE_NO_PAGE = new Set([
+  "StripeInvalidRequestError",
+  "StripeAuthenticationError",
+  "StripePermissionError",
+]);
+
+/** Cancels a draft nobody can pay for, so that it does not hold its pickup time. */
+async function giveUp(orderId: string, churchId: string) {
+  try {
+    // An earlier try may have opened a page, which can still be paid.
+    const payments = await db.payment.findMany({
+      where: { orderId, order: { churchId } },
+      select: { metadata: true },
+    });
+    if (payments.some((p) => (p.metadata as { checkoutSessionId?: string })?.checkoutSessionId)) {
+      return;
+    }
+    // The guest was never told of this order, so hears nothing of its end.
+    await transition(orderId, "CANCELED", {
+      reason: "Stripe would not open a payment page",
+      onlyFrom: ["DRAFT"],
+      queue: quietQueue,
+    });
+  } catch (err) {
+    console.error("[stripe-checkout] could not give up the order", { orderId, churchId, err });
+  }
+}
+
+async function pageRefused(err: Stripe.errors.StripeError, orderId: string, churchId: string) {
+  const answer = (error: string, status = 409) => NextResponse.json({ error }, { status });
+  // Not the message: it can quote what the guest typed.
+  const { type, code, param, requestId } = err;
+  const what = { orderId, churchId, type, code, param, requestId };
+  console.error("[stripe-checkout] payment page refused", what);
+  // Another copy of this request is making the page now.
+  if (code === "idempotency_key_in_use") {
+    return answer("Your payment page is opening. Try again in a moment.");
+  }
+  if (MADE_NO_PAGE.has(type)) await giveUp(orderId, churchId);
+  if (param === "customer_email") return answer("Check your email address and try again.", 400);
+  // Stripe answers this key the same way for a day, and a late retry asks for an
+  // expiry it no longer allows: only a new order gets past either.
+  return answer("Reload the page and order again.");
+}
+
 /** Sends the guest to pay, with the pass that lets this browser see the order. */
 async function payAt(stripe: Stripe, orderId: string, churchId: string, body: CheckoutRequestBody) {
   const { churchSlug, email } = body;
@@ -96,12 +144,7 @@ async function payAt(stripe: Stripe, orderId: string, churchId: string, body: Ch
     page = await openPaymentPage(stripe, { orderId, churchId, churchSlug, email });
   } catch (err) {
     if (!(err instanceof Stripe.errors.StripeError)) throw err;
-    // Not the message: it can quote what the guest typed.
-    const { type, code, param } = err;
-    console.error("[stripe-checkout] payment page refused", { orderId, type, code, param });
-    // Stripe answers this key the same way for a day, and a late retry asks for an
-    // expiry it no longer allows: only a new order gets past either.
-    return NextResponse.json({ error: "Reload the page and order again." }, { status: 409 });
+    return pageRefused(err, orderId, churchId);
   }
   const res = NextResponse.json({ sessionId: page.id, url: page.url }, { status: 200 });
   setOrderPass(res, orderId);

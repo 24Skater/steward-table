@@ -2,6 +2,7 @@
 
 import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
+import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { type Church, cleanUp, makeChurch, post, raw } from "./two-churches";
 
@@ -108,6 +109,21 @@ it("finishes a half-placed free order instead of asking Stripe for nothing", asy
   expect(mocks.checkout).not.toHaveBeenCalled();
   expect((await saved("free-half"))?.status).toBe("SUBMITTED");
   await raw.item.update({ where: { id: church.itemId }, data: { defaultPrice: 1000 } });
+});
+
+it("still answers when the refused order cannot be given up", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.checkout.mockRejectedValueOnce(
+    new Stripe.errors.StripeAuthenticationError({ type: "api_error", message: "revoked" }),
+  );
+  mocks.failing = true;
+
+  const res = await checkout(body("stuck", { fulfillment: "PICKUP", expectedTotal: 1000 }));
+
+  expect(res.status).toBe(409);
+  expect((await saved("stuck"))?.status).toBe("DRAFT");
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("give up"), expect.anything());
+  log.mockRestore();
 });
 
 it("does not call a canceled order, or one waiting for a card, placed", async () => {

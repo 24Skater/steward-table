@@ -145,7 +145,8 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   an order sent to the order API needs `paymentMethod` (`zelle`), or is refused.
 - **A card payment page now closes after 40 minutes**, and an unpaid card checkout
   stops holding its pickup time soon after. Keep the server's clock right:
-  with one more than 10 minutes slow, no card payment page can be opened. A checkout started before upgrading can
+  with one more than 10 minutes slow, no card payment page can be opened. When Stripe refuses to open
+  a page, a revoked key for one, the order is canceled and its time freed. A checkout started before upgrading can
   still be paid for a day, so its time may by then have been given to another guest.
 - **Notices are read by each person on their own**, and only staff and administrators
   are told of a failed refund. This adds one table, with the usual migrations.
