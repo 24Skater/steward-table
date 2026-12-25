@@ -81,6 +81,56 @@ describe.skipIf(!process.env.DATABASE_URL)("reports", () => {
     }
   });
 
+  // The test above cannot tell today's items from the week's on the week's first day.
+  it("leaves the rest of the week out of staff's top items", async () => {
+    const mine = await makeChurch();
+    const { churchId } = mine;
+    await raw.membership.create({
+      data: { userId: people.staff as string, churchId, roles: ["STAFF"] },
+    });
+    const customer = await raw.customer.create({ data: { churchId, name: "Guest" } });
+    for (const [number, itemName, day] of [
+      [1, "Tuesday's", "2020-06-02"],
+      [2, "Thursday's", "2020-06-04"],
+    ] as const) {
+      await raw.order.create({
+        data: {
+          churchId,
+          catalogId: mine.catalogId,
+          customerId: customer.id,
+          number,
+          channel: "ONLINE",
+          fulfillment: "PICKUP",
+          status: "COMPLETED",
+          currency: "USD",
+          subtotal: 1000,
+          tax: 0,
+          total: 1000,
+          receiptLanguageVersion: 1,
+          createdAt: new Date(`${day}T17:00:00Z`),
+          items: {
+            create: {
+              itemName,
+              quantity: 1,
+              unitPrice: 1000,
+              modifierSnapshot: [],
+              subtotal: 1000,
+              total: 1000,
+            },
+          },
+        },
+      });
+    }
+    // Only the clock is faked: the database still needs real timers.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2020-06-04T18:00:00Z") });
+    try {
+      const res = await get("staff", reports, `churchId=${churchId}`);
+      expect((await res.json()).topItems).toEqual([{ itemName: "Thursday's", count: 1 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["admin", "viewer", "both"])("gives %s the longer ranges", async (who) => {
     expect((await report(who, "week")).status).toBe(200);
     expect((await report(who, "month")).status).toBe(200);
