@@ -151,7 +151,9 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 - **A stocktake saves only the counts you change.** A count you type replaces what is
   there, including sales made while you were counting.
 - **Stock counts now move.** Earlier versions never took stock off when an order was
-  placed. Now they do, and a canceled or refunded order gives back what it took.
+  placed. Now they do, and an order canceled or refunded before the kitchen started it
+  gives back what it took. Once it is in the kitchen nothing goes back: correct the
+  count by hand for goods that were not opened.
   Orders placed before upgrading took nothing and give nothing back, so **count your
   stock after upgrading**, leaving out what those orders still need. A count never
   goes below zero and nothing stops being sold when it gets there: mark the item as

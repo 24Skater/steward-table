@@ -143,3 +143,39 @@ it("moves stock as an order is placed and then canceled", async () => {
   await transition(placed, "CANCELED", { queue: effectQueue });
   await vi.waitFor(async () => expect(await onHand(id)).toBe(4));
 });
+
+it("moves nothing for a stock record that was deleted", async () => {
+  const id = await dish(5);
+  const before = await order([[id, 2]]);
+  await reserve(before);
+  await raw.inventoryItem.update({ where: { itemId: id }, data: { deletedAt: new Date() } });
+
+  await restock(before);
+  await reserve(await order([[id, 1]]));
+
+  expect(await onHand(id)).toBe(3);
+});
+
+it.each([
+  ["SUBMITTED", "CANCELED", 4],
+  ["CONFIRMED", "CANCELED", 4],
+  ["CONFIRMED", "REFUNDED", 4],
+  ["IN_KITCHEN", "CANCELED", 1],
+  ["READY", "REFUNDED", 1],
+  ["COMPLETED", "REFUNDED", 1],
+] as const)("leaves %s -> %s with %i of four", async (from, to, left) => {
+  const id = await dish(4);
+  const placed = await order([[id, 3]]);
+  await reserve(placed);
+  await raw.order.update({ where: { id: placed }, data: { status: from } });
+  const done: Promise<unknown>[] = [];
+  await transition(placed, to, {
+    queue: {
+      enqueue: async (effect) => {
+        if (effect.kind === "inventory.restock") done.push(handleInventoryEffect(effect));
+      },
+    },
+  });
+  await Promise.all(done);
+  expect(await onHand(id)).toBe(left);
+});

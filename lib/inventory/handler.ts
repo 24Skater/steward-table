@@ -130,10 +130,12 @@ async function handleRestock(orderId: string): Promise<void> {
     for (const { inventoryItemId, _sum } of held) {
       const back = -(_sum.delta ?? 0);
       if (back <= 0) continue;
-      await tx.inventoryItem.update({
-        where: { id: inventoryItemId },
+      // A deleted record does not move.
+      const { count } = await tx.inventoryItem.updateMany({
+        where: { id: inventoryItemId, deletedAt: null },
         data: { quantityOnHand: { increment: back } },
       });
+      if (count === 0) continue;
       await tx.stockMovement.create({
         data: {
           inventoryItemId,
