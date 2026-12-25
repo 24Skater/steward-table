@@ -90,9 +90,14 @@ export function EditCatalogDialog({
           name: name.trim(),
           description: description.trim() || null,
           translations: Object.keys(translations).length > 0 ? translations : null,
-          // The server reads these on the church's clock.
-          opensAt: opensAt || null,
-          closesAt: closesAt || null,
+          // Read on the church's clock, and sent only when changed: writing back what is
+          // shown would cut the seconds and could move a time in a repeated hour.
+          ...(opensAt !== toDatetimeLocal(catalog.opensAt, timeZone) && {
+            opensAt: opensAt || null,
+          }),
+          ...(closesAt !== toDatetimeLocal(catalog.closesAt, timeZone) && {
+            closesAt: closesAt || null,
+          }),
         }),
       });
 
