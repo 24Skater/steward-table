@@ -489,20 +489,20 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
       expect(renderToStaticMarkup(page)).toContain("Your role does not include the kitchen");
     });
 
-    it("gets no names from the order stream, and neither does anyone", async () => {
+    it("is refused the order stream, which gives nobody any names", async () => {
       await confirmed();
-      for (const userId of [viewerId, ownerId]) {
+      const open = async (userId: string, signal: AbortSignal) => {
         mocks.session = await sessionFor(userId);
-        const stop = new AbortController();
-        const res = await ordersStream(
-          new NextRequest("http://localhost/api/sse/orders", { signal: stop.signal }),
-        );
-        const reader = res.body?.getReader();
-        const first = new TextDecoder().decode((await reader?.read())?.value);
-        stop.abort();
-        expect(first).toContain("newOrders");
-        expect(first).not.toContain("Private Person");
-      }
+        return ordersStream(new NextRequest("http://localhost/api/sse/orders", { signal }));
+      };
+      const stop = new AbortController();
+      expect((await open(viewerId, stop.signal)).status).toBe(403);
+      const res = await open(ownerId, stop.signal);
+      const reader = res.body?.getReader();
+      const first = new TextDecoder().decode((await reader?.read())?.value);
+      stop.abort();
+      expect(first).toContain("newOrders");
+      expect(first).not.toContain("Private Person");
     });
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { changeStatuses } from "@/components/orders/bulk-status";
 import { AlertTriangle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KitchenOrderCard } from "./kitchen-order-card";
@@ -176,11 +177,11 @@ export function KitchenDisplay({ slug, kitchenName, timeZone }: KitchenDisplayPr
 
     setMarkingAllReady(true);
     try {
-      await fetch("/api/orders/bulk-status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderIds: inKitchenIds, targetStatus: "READY" }),
-      });
+      const failures = await changeStatuses(inKitchenIds, "READY");
+      if (failures.length > 0) {
+        setKitchenError(failures.join(" "));
+        setTimeout(() => setKitchenError(null), 10_000);
+      }
     } catch {
       setKitchenError("Could not mark all orders ready. Please try again.");
       setTimeout(() => setKitchenError(null), 4000);

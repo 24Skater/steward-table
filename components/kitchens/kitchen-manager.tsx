@@ -53,7 +53,7 @@ export function KitchenManager({ initialKitchens }: KitchenManagerProps) {
         }}
       >
         <input
-          className="flex-1 rounded-md border px-3 py-2"
+          className="min-w-0 flex-1 rounded-md border px-3 py-2"
           placeholder="New kitchen name (e.g. Media Kitchen)"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
@@ -73,7 +73,10 @@ export function KitchenManager({ initialKitchens }: KitchenManagerProps) {
 
       <ul className="divide-y rounded-md border">
         {initialKitchens.map((kitchen) => (
-          <li key={kitchen.id} className="flex items-center justify-between gap-4 px-4 py-3">
+          <li
+            key={kitchen.id}
+            className="flex flex-wrap items-center justify-between gap-4 px-4 py-3"
+          >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-medium">{kitchen.name}</span>

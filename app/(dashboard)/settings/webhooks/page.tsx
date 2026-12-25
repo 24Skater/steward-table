@@ -71,7 +71,7 @@ export default async function WebhooksPage() {
           <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
             <p>
               No webhook events yet. Configure your Stripe webhook to{" "}
-              <code className="font-mono text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+              <code className="font-mono text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded [overflow-wrap:anywhere]">
                 {webhookEndpoint}
               </code>
             </p>

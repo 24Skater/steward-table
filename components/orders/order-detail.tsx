@@ -189,7 +189,11 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
   const displayTime = order.scheduledFor ?? order.createdAt;
 
   const { refunded, recorded, left, pending, refused } = order.refunds;
-  const refundable = order.status === "COMPLETED" || (order.status === "REFUNDED" && order.paid);
+  const refundable =
+    order.status === "COMPLETED" ||
+    (order.status === "REFUNDED" && order.paid) ||
+    // Its automatic refund failed, so staff send it.
+    (order.status === "CANCELED" && refused !== null);
   const canRefund = refundable && left > 0 && !pending;
 
   async function handleNextStep() {
@@ -420,8 +424,8 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
                   )}
                   {refused !== null && (
                     <p className="text-red-700">
-                      Stripe refused the last refund of {formatPrice(refused)}. That money was not
-                      sent. Check your Stripe account, then issue the refund again.
+                      The last refund of {formatPrice(refused)} failed at Stripe. That money did not
+                      reach the customer. Check your Stripe account, then issue the refund again.
                     </p>
                   )}
                   {refundError && !refundOpen && (

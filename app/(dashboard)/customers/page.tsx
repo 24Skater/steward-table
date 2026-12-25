@@ -4,6 +4,7 @@ import { TopBar } from "@/components/layout/top-bar";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { redirect } from "next/navigation";
 
 interface CustomersPageRouteProps {
@@ -23,14 +24,7 @@ export default async function CustomersPageRoute({ searchParams }: CustomersPage
 
   const { churchId, roles } = activeMembership;
 
-  const permission = await can("customer.read", {
-    userId: session.user.id,
-    churchId,
-    roles,
-  });
-  if (!permission.allowed) {
-    redirect("/");
-  }
+  if (!(await mayHandleCustomers(session.user.id, activeMembership))) redirect("/");
 
   const exportPermission = await can("customer.export", {
     userId: session.user.id,

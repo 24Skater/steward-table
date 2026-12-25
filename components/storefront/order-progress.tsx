@@ -33,7 +33,8 @@ export function OrderProgress({ status, fulfillment }: OrderProgressProps) {
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">
         Order Progress
       </h2>
-      <ol className="flex items-center">
+      {/* A list down the side on a phone, where six columns cannot hold their names. */}
+      <ol className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-0">
         {steps.map((step, i) => {
           const isCompleted = i < currentIndex;
           const isCurrent = i === currentIndex;
@@ -41,8 +42,8 @@ export function OrderProgress({ status, fulfillment }: OrderProgressProps) {
           const isLast = i === steps.length - 1;
 
           return (
-            <li key={step.key} className="flex flex-1 items-center">
-              <div className="flex flex-col items-center">
+            <li key={step.key} className="flex items-center sm:flex-1">
+              <div className="flex items-center gap-3 sm:flex-col sm:gap-0">
                 <div
                   className={[
                     "flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold",
@@ -73,13 +74,12 @@ export function OrderProgress({ status, fulfillment }: OrderProgressProps) {
                 </div>
                 <span
                   className={[
-                    "mt-1 text-center text-xs leading-tight",
+                    "text-xs leading-tight sm:mt-1 sm:max-w-16 sm:break-words sm:text-center",
                     isCompleted || isCurrent ? "font-medium text-slate-700" : "text-slate-400",
                     isFuture ? "text-slate-300" : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
-                  style={{ maxWidth: "4rem", wordBreak: "break-word" }}
                 >
                   {step.label}
                 </span>
@@ -87,7 +87,7 @@ export function OrderProgress({ status, fulfillment }: OrderProgressProps) {
               {!isLast && (
                 <div
                   className={[
-                    "mb-5 h-0.5 flex-1",
+                    "mb-5 hidden h-0.5 flex-1 sm:block",
                     i < currentIndex ? "bg-emerald-400" : "bg-slate-200",
                   ].join(" ")}
                 />

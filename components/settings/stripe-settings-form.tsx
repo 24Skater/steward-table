@@ -64,8 +64,9 @@ function CardPaymentOff({
         <p className="mt-1 [overflow-wrap:anywhere]">
           For the webhook secret, add a webhook in your Stripe dashboard that sends to this site's
           address followed by <code>/api/webhooks/stripe</code>, with the events{" "}
-          <code>checkout.session.completed</code>, <code>checkout.session.expired</code> and{" "}
-          <code>payment_intent.payment_failed</code>.
+          <code>checkout.session.completed</code>, <code>checkout.session.expired</code>,{" "}
+          <code>payment_intent.payment_failed</code>, <code>charge.refund.updated</code> and{" "}
+          <code>refund.failed</code>.
         </p>
       )}
     </output>
