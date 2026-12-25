@@ -148,6 +148,8 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   still be paid for a day, so its time may by then have been given to another guest.
 - **Notices are read by each person on their own**, and only staff and administrators
   are told of a failed refund. This adds one table, with the usual migrations.
+- **A stocktake saves only the counts you change.** A count you type replaces what is
+  there, including sales made while you were counting.
 - **Stock counts now move.** Earlier versions never took stock off when an order was
   placed. Now they do, and a canceled or refunded order gives back what it took.
   Orders placed before upgrading took nothing and give nothing back, so **count your
