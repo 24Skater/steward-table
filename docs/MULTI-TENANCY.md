@@ -101,27 +101,48 @@ active owner adds one.
 An account that already has the address is used only if nobody can sign in to it
 without having proved the address. One with a password, a sign-in that did not
 verify this address, or one that was removed, gives the address up to a new
-account. If that would lock somebody out of a church they are active in, the call
-answers `409` with `owner_account_conflict` instead, changes nothing, and logs
-the account's user id. Then:
+account. If that would lock somebody out of a church they belong to, suspended
+memberships included, the call answers `409` with `owner_account_conflict`
+instead, changes nothing, and logs the account's user id. Then:
 
 1. Ask the owner, at that address, whether the account is theirs.
-2. If it is, remove the other ways in. They then sign in with an emailed link or
-   single sign-on. An open session stays open until it expires, so do this only
-   for an account that is theirs.
+2. If it is, move their churches to a new account. Keeping the old one would let
+   a session opened with its password own the new church too.
 
    ```sql
-   UPDATE users SET "passwordHash" = NULL, "deletedAt" = NULL WHERE id = '<user id>';
-   DELETE FROM accounts WHERE "userId" = '<user id>';
-   ```
-
-3. If it is not, take the address off it. It can no longer sign in with it.
-
-   ```sql
+   BEGIN;
    UPDATE users SET email = NULL WHERE id = '<user id>';
+   DELETE FROM accounts WHERE "userId" = '<user id>';
+   COMMIT;
    ```
 
-4. Send the provisioning request again.
+   Send the provisioning request again, which makes the new account. Then:
+
+   ```sql
+   BEGIN;
+   DELETE FROM memberships WHERE "userId" = '<user id>' AND "churchId" IN
+     (SELECT "churchId" FROM memberships WHERE "userId" =
+       (SELECT id FROM users WHERE email = '<owner address, lower case>'));
+   UPDATE memberships SET "userId" =
+     (SELECT id FROM users WHERE email = '<owner address, lower case>')
+     WHERE "userId" = '<user id>';
+   COMMIT;
+   ```
+
+   They sign in with an emailed link or single sign-on. Assigned deliveries and
+   history stay on the old account.
+3. If it is not, take the address off it:
+
+   ```sql
+   BEGIN;
+   UPDATE users SET email = NULL WHERE id = '<user id>';
+   DELETE FROM accounts WHERE "userId" = '<user id>';
+   COMMIT;
+   ```
+
+   That account can no longer sign in at all. Invite the person again at their
+   own address, send the provisioning request again, and provision again any
+   church they owned.
 
 Links are built from the church's stored address, never from the request. The
 proxy must pass the `Host` header through and overwrite `X-Forwarded-Host` and

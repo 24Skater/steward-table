@@ -33,7 +33,8 @@ const HELD_BY = {
   deletedAt: true,
   accounts: { select: { id_token: true } },
   memberships: {
-    where: { status: "ACTIVE", church: { deletedAt: null } },
+    // Suspending is a button somebody can undo, so that church still counts.
+    where: { status: { in: ["ACTIVE", "SUSPENDED"] }, church: { deletedAt: null } },
     select: { id: true },
     take: 1,
   },
@@ -63,6 +64,8 @@ async function accountFor(tx: Prisma.TransactionClient, email: string): Promise<
     // Taking the address would end their sign-in to a church they are in.
     if (user.memberships.length > 0) throw new OwnerAccountConflict(user.id);
     await tx.user.update({ where: { id: user.id }, data: { email: null } });
+    // A linked sign-in left behind would refuse the same person on the new account.
+    await tx.account.deleteMany({ where: { userId: user.id } });
     console.warn(`[provision] user ${user.id} never proved its address and no longer holds it.`);
   }
   const made = await tx.user.create({ data: { email }, select: { id: true } });

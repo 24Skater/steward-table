@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { POST as provisionRoute } from "@/app/api/internal/provision/route";
 import { GET as authGet } from "@/app/auth/[...nextauth]/route";
 import SignInPage from "@/app/auth/sign-in/page";
 import OnboardingPage from "@/app/onboarding/page";
 import { auth, signIn } from "@/lib/auth";
 import bcrypt from "bcryptjs";
-import { UnsecuredJWT } from "jose";
+import { SignJWT, UnsecuredJWT, generateKeyPair } from "jose";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,9 @@ const mocks = vi.hoisted(() => {
   process.env.AUTH_TRUST_HOST = "true";
   process.env.NEXTAUTH_SECRET = "test-secret";
   process.env.PLATFORM_SERVICE_TOKEN = "stw_svc_table_integration";
+  process.env.AUTH0_ISSUER = "https://id.example.test";
+  process.env.AUTH0_CLIENT_ID = "table";
+  process.env.AUTH0_CLIENT_SECRET = "secret";
   return { headers: new Headers(), jar: new Map<string, string>() };
 });
 vi.mock("next/headers", () => ({
@@ -38,6 +42,30 @@ vi.mock("next/navigation", () => ({
 const TEMPLATE = "{slug}-table.example.test";
 const hostOf = (slug: string) => TEMPLATE.replace("{slug}", slug);
 const PASSWORD = "squatter-password";
+const ISSUER = "https://id.example.test";
+
+/** Steward ID as Auth.js calls it: discovery, then a token for this verified address. */
+async function identityProvider(url: string, email: string) {
+  if (url.endsWith("/.well-known/openid-configuration")) {
+    return Response.json({
+      issuer: ISSUER,
+      authorization_endpoint: `${ISSUER}/authorize`,
+      token_endpoint: `${ISSUER}/token`,
+      userinfo_endpoint: `${ISSUER}/userinfo`,
+      jwks_uri: `${ISSUER}/jwks`,
+    });
+  }
+  const { privateKey } = await generateKeyPair("RS256");
+  const idToken = await new SignJWT({ email, email_verified: true })
+    .setProtectedHeader({ alg: "RS256" })
+    .setIssuer(ISSUER)
+    .setAudience("table")
+    .setSubject(`auth0-${email}`)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  return Response.json({ access_token: "access", token_type: "bearer", id_token: idToken });
+}
 
 describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", () => {
   const tag = `o${Date.now()}`;
@@ -45,9 +73,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
   const addresses: string[] = [];
   const sent: string[] = [];
   let count = 0;
+  let ssoAddress = "";
 
   beforeAll(() => {
-    vi.stubGlobal("fetch", async (_url: unknown, init: { body: string }) => {
+    vi.stubGlobal("fetch", async (url: unknown, init: { body: string }) => {
+      if (String(url).startsWith(ISSUER)) return identityProvider(String(url), ssoAddress);
       sent.push(JSON.parse(init.body).html);
       return new Response("{}");
     });
@@ -106,18 +136,31 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
 
   const cookieOf = (pairs: [string, string][]) => pairs.map((p) => p.join("=")).join("; ");
 
+  const cookiesOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+
+  async function signInBySso(org: Pick<Org, "slug">, email: string) {
+    ssoAddress = email;
+    at(org);
+    mocks.jar.clear();
+    await signIn("auth0", { redirect: false });
+    const headers = new Headers({ host: hostOf(org.slug), cookie: cookieOf([...mocks.jar]) });
+    const back = `https://${hostOf(org.slug)}/auth/callback/auth0?code=c`;
+    return cookiesOf(await authGet(new NextRequest(back, { headers })));
+  }
+
   /** Asks for a link at the church's address and follows it; returns the session cookie. */
-  async function signInByLink(org: Org, email: string) {
+  async function signInByLink(org: Pick<Org, "slug">, email: string) {
     at(org);
     sent.length = 0;
     await signIn("resend", { email, redirectTo: "/orders" }).catch(() => {});
     const link = /href="([^"]+)"/.exec(sent[0] ?? "")?.[1]?.replaceAll("&amp;", "&");
     expect(link).toContain(`https://${hostOf(org.slug)}/auth/callback/resend`);
     const res = await authGet(new NextRequest(link as string, { headers: mocks.headers }));
-    return res.headers
-      .getSetCookie()
-      .map((c) => c.split(";")[0])
-      .join("; ");
+    return cookiesOf(res);
   }
 
   async function signInByPassword(org: Pick<Org, "slug">, email: string) {
@@ -128,7 +171,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
   }
 
   /** The churches and roles this browser holds at the church's address. */
-  async function holds(org: Org, cookie: string) {
+  async function holds(org: Pick<Org, "slug">, cookie: string) {
     at(org, cookie);
     const session = await auth();
     return (session?.user.memberships ?? []).map((m) => [m.churchId, m.roles.join()]);
@@ -222,13 +265,16 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
   };
 
   it.each([
-    ["a new church", false],
-    ["a church with no owner", true],
-  ])("changes nothing for %s when the account would lose a church", async (_what, made) => {
+    ["a new church", "ACTIVE", false],
+    ["a church with no owner", "ACTIVE", true],
+    ["a new church", "SUSPENDED", false],
+  ])("changes nothing for %s when the account is %s elsewhere", async (_what, status, made) => {
     const elsewhere = await makeChurch();
     const email = address();
     const holder = await withPassword(email, {
-      memberships: { create: { churchId: elsewhere.churchId, roles: ["STAFF"] } },
+      memberships: {
+        create: { churchId: elsewhere.churchId, roles: ["STAFF"], status: status as "ACTIVE" },
+      },
     });
     const org = newOrg();
     if (made) {
@@ -252,7 +298,6 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
 
   it.each([
     ["a removed membership", { status: "REMOVED" }, {}],
-    ["a suspended membership", { status: "SUSPENDED" }, {}],
     ["only a deleted church", {}, { deletedAt: new Date() }],
   ])("takes the address from an account with %s", async (_what, membership, churchData) => {
     const elsewhere = await makeChurch();
@@ -267,6 +312,76 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     expect((await provision(newOrg(), email)).status).toBe(201);
 
     expect(await emailOf(holder.id)).toBeNull();
+  });
+
+  it("frees Steward ID for the new account when the old one gives up the address", async () => {
+    const org = newOrg();
+    const email = address();
+    const old = await withPassword(email, { accounts: stored(email, null, "auth0") });
+
+    await provision(org, email);
+
+    expect(await raw.account.count({ where: { userId: old.id } })).toBe(0);
+    expect(await holds(org, await signInBySso(org, email))).toEqual([[org.orgId, "OWNER"]]);
+  });
+
+  /** The SQL under owner_account_conflict, as written: one list of statements per block. */
+  function documentedSteps() {
+    const doc = readFileSync("docs/MULTI-TENANCY.md", "utf8").replaceAll("\r\n", "\n");
+    return [...doc.matchAll(/```sql\n([\s\S]*?)```/g)].map((block) =>
+      (block[1] ?? "")
+        .split(";")
+        .map((line) => line.trim())
+        .filter((line) => line && line !== "BEGIN" && line !== "COMMIT"),
+    );
+  }
+
+  async function run(statements: string[] | undefined, userId: string, email: string) {
+    expect(statements?.length).toBeGreaterThan(0);
+    await raw.$transaction(
+      (statements ?? []).map((sql) =>
+        raw.$executeRawUnsafe(
+          sql.replaceAll("<user id>", userId).replaceAll("<owner address, lower case>", email),
+        ),
+      ),
+    );
+  }
+
+  it.each([
+    ["a new church", false],
+    ["a church where the old account is staff", true],
+  ])("moves the churches as documented, for %s", async (_what, made) => {
+    const elsewhere = await makeChurch();
+    const email = address();
+    const holder = await withPassword(email, {
+      accounts: stored(email, null, "auth0"),
+      memberships: { create: { churchId: elsewhere.churchId, roles: ["ADMIN"] } },
+    });
+    const org = newOrg();
+    if (made) {
+      await raw.church.create({ data: { id: org.orgId, slug: org.slug, name: "Older" } });
+      await raw.membership.create({
+        data: { userId: holder.id, churchId: org.orgId, roles: ["STAFF"] },
+      });
+    }
+    const there = { slug: elsewhere.slug };
+    const before = await signInByPassword(there, email);
+    expect(await holds(there, before)).toHaveLength(1);
+    expect((await provision(org, email)).status).toBe(409);
+
+    const [release, move] = documentedSteps();
+    await run(release, holder.id, email);
+    expect((await provision(org, email)).status).toBe(made ? 200 : 201);
+    await run(move, holder.id, email);
+
+    expect(await holds(org, before)).toEqual([]);
+    expect(await holds(there, before)).toEqual([]);
+    for (const signInAs of [signInByLink, signInBySso]) {
+      expect(await holds(org, await signInAs(org, email))).toEqual([[org.orgId, "OWNER"]]);
+      expect(await holds(there, await signInAs(there, email))).toEqual([
+        [elsewhere.churchId, "ADMIN"],
+      ]);
+    }
   });
 
   const two = (first: ReturnType<typeof account>, second: ReturnType<typeof account>) => ({
