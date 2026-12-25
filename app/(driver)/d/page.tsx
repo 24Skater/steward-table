@@ -59,6 +59,7 @@ export default async function DriverPage() {
       },
       select: {
         recipientName: true,
+        phone: true,
         line1: true,
         line2: true,
         city: true,
@@ -101,6 +102,7 @@ export default async function DriverPage() {
   ])) as [
     Array<{
       recipientName: string;
+      phone: string;
       line1: string;
       line2: string | null;
       city: string;
@@ -132,7 +134,7 @@ export default async function DriverPage() {
       status: d.order.status as "READY" | "OUT_FOR_DELIVERY",
       scheduledFor: d.order.scheduledFor?.toISOString() ?? null,
       customerName: d.order.customer.name,
-      customerPhone: d.order.customer.phone,
+      customerPhone: d.phone || d.order.customer.phone,
       items: d.order.items,
       deliveryInfo: {
         recipientName: d.recipientName,

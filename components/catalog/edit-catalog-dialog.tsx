@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
+import { instantOf, wallTime } from "@/lib/time/church-time";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 
@@ -36,16 +37,15 @@ interface EditCatalogDialogProps {
   onOpenChange: (open: boolean) => void;
   catalog: Catalog;
   onUpdated: (catalog: Catalog) => void;
+  timeZone?: string | null;
 }
 
 type LangTab = "EN" | "ES";
 
-function toDatetimeLocal(val: Date | string | null | undefined): string {
+function toDatetimeLocal(val: Date | string | null | undefined, zone?: string | null): string {
   if (!val) return "";
   const d = typeof val === "string" ? new Date(val) : val;
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return Number.isNaN(d.getTime()) ? "" : wallTime(d, zone);
 }
 
 export function EditCatalogDialog({
@@ -53,6 +53,7 @@ export function EditCatalogDialog({
   onOpenChange,
   catalog,
   onUpdated,
+  timeZone,
 }: EditCatalogDialogProps) {
   const existingEs = (catalog.translations as CatalogTranslations | null)?.es ?? {};
 
@@ -61,8 +62,8 @@ export function EditCatalogDialog({
   const [description, setDescription] = useState(catalog.description ?? "");
   const [nameEs, setNameEs] = useState(existingEs.name ?? "");
   const [descriptionEs, setDescriptionEs] = useState(existingEs.description ?? "");
-  const [opensAt, setOpensAt] = useState(toDatetimeLocal(catalog.opensAt));
-  const [closesAt, setClosesAt] = useState(toDatetimeLocal(catalog.closesAt));
+  const [opensAt, setOpensAt] = useState(toDatetimeLocal(catalog.opensAt, timeZone));
+  const [closesAt, setClosesAt] = useState(toDatetimeLocal(catalog.closesAt, timeZone));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,8 +90,14 @@ export function EditCatalogDialog({
           name: name.trim(),
           description: description.trim() || null,
           translations: Object.keys(translations).length > 0 ? translations : null,
-          opensAt: opensAt ? new Date(opensAt).toISOString() : null,
-          closesAt: closesAt ? new Date(closesAt).toISOString() : null,
+          // Read on the church's clock, and sent only when changed: writing back what is
+          // shown would cut the seconds and could move a time in a repeated hour.
+          ...(opensAt !== toDatetimeLocal(catalog.opensAt, timeZone) && {
+            opensAt: opensAt || null,
+          }),
+          ...(closesAt !== toDatetimeLocal(catalog.closesAt, timeZone) && {
+            closesAt: closesAt || null,
+          }),
         }),
       });
 
@@ -219,7 +226,7 @@ export function EditCatalogDialog({
           <p className="text-xs text-muted-foreground -mt-2">
             Schedule when this catalog opens and closes. Leave blank for manual control.
           </p>
-          {saleHasClosed(closesAt) && (
+          {saleHasClosed(closesAt && instantOf(closesAt, timeZone)) && (
             <p role="alert" className="text-sm text-amber-700">
               {CLOSED_WARNING}
             </p>

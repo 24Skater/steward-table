@@ -59,6 +59,20 @@ it("offers the orders export only to those who may handle customers", () => {
   expect(reports(true)).toContain("Export CSV");
 });
 
+it("offers staff no longer range than today", () => {
+  const reports = (todayOnly: boolean) =>
+    renderToStaticMarkup(
+      createElement(ReportsPage, {
+        initialData: data as never,
+        churchId: "church",
+        canExport: false,
+        todayOnly,
+      }),
+    );
+  expect(reports(true)).not.toContain("This Week");
+  expect(reports(false)).toContain("This Week");
+});
+
 it("offers new fundraisers and catalogs only to roles that may create them", () => {
   const viewer = catalogList(["VIEWER"]);
   expect(viewer).not.toContain("New Fundraiser");
@@ -85,4 +99,16 @@ it("lets only administrators change or remove a catalog", () => {
     expect(staff).not.toContain(control);
     expect(catalogList(["ADMIN"])).toContain(control);
   }
+});
+
+it("shows a sale's times on the church's clock", () => {
+  const html = renderToStaticMarkup(
+    createElement(CatalogList, {
+      initialCatalogs: [{ ...catalog, closesAt: new Date("2030-06-01T09:00:00Z") }],
+      churchId: "church",
+      roles: ["ADMIN"],
+      timeZone: "Asia/Tokyo",
+    }),
+  );
+  expect(html).toContain("6/1/30, 6:00 PM");
 });

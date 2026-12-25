@@ -1,4 +1,8 @@
+import AuditLogPage from "@/app/(dashboard)/settings/audit/page";
+import WebhooksPage from "@/app/(dashboard)/settings/webhooks/page";
 import KitchenPrintPage from "@/app/(kitchen)/kitchen/print/page";
+import { PATCH as editCatalog } from "@/app/api/catalogs/[catalogId]/route";
+import { POST as newFundraiser } from "@/app/api/fundraisers/route";
 import { GET as exportOrders } from "@/app/api/orders/export/route";
 import { GET as reports } from "@/app/api/reports/route";
 import { PATCH as settings } from "@/app/api/settings/church/route";
@@ -250,5 +254,70 @@ describe.skipIf(!process.env.DATABASE_URL)("pickup times on the church's clock",
       await exportOrders(new NextRequest("http://localhost:3000/api/orders/export?range=today"))
     ).text();
     expect(csv.split("\r\n")).toHaveLength(2);
+  });
+
+  async function asAdmin(church: Church) {
+    const user = await makeUser("zone-admin");
+    const { churchId } = church;
+    await raw.membership.create({ data: { userId: user.id, churchId, roles: ["ADMIN"] } });
+    mocks.session = await sessionFor(user.id);
+  }
+
+  it("dates the audit log and the webhook events on the church's clock", async () => {
+    const church = await churchIn(TOKYO);
+    await asAdmin(church);
+    const { churchId } = church;
+    // New Year's noon in Tokyo, and still the old year west of it.
+    const createdAt = new Date("2026-01-01T03:00:00Z");
+    await raw.auditLog.create({
+      data: { churchId, action: "test", resource: "order", createdAt },
+    });
+    await raw.webhookEvent.create({
+      data: {
+        churchId,
+        provider: "stripe",
+        eventId: `evt-zone-${churchId}`,
+        eventType: "test",
+        payload: {},
+        signatureValid: true,
+        createdAt,
+      },
+    });
+    expect(JSON.stringify(await AuditLogPage())).toContain("Jan 1, 2026");
+    expect(JSON.stringify(await WebhooksPage())).toContain("Jan 1, 2026, 12:00 PM");
+  });
+
+  it("reads a sale's opening and closing times on the church's clock", async () => {
+    const church = await churchIn(TOKYO);
+    await asAdmin(church);
+    const { churchId, catalogId } = church;
+    const patch = (body: unknown) =>
+      editCatalog(
+        new NextRequest("http://localhost:3000/api", {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+        params({ catalogId }),
+      );
+    const saved = (id: string) => raw.catalog.findUniqueOrThrow({ where: { id } });
+
+    expect((await patch({ closesAt: "2030-06-01T18:00" })).status).toBe(200);
+    expect((await saved(catalogId)).closesAt?.toISOString()).toBe("2030-06-01T09:00:00.000Z");
+    // A value that says its offset is taken as it stands, as before.
+    expect((await patch({ opensAt: "2030-01-01T12:00:00.000Z" })).status).toBe(200);
+    expect((await saved(catalogId)).opensAt?.toISOString()).toBe("2030-01-01T12:00:00.000Z");
+    expect((await patch({ closesAt: "tomorrow" })).status).toBe(400);
+
+    const res = await newFundraiser(
+      post("/api/fundraisers", {
+        churchId,
+        name: "Fry",
+        closesAt: "2030-06-01T18:00",
+        items: [{ name: "Fish", price: 500 }],
+      }),
+    );
+    expect(res.status).toBe(201);
+    const made = await raw.catalog.findFirstOrThrow({ where: { churchId, name: "Fry" } });
+    expect(made.closesAt?.toISOString()).toBe("2030-06-01T09:00:00.000Z");
   });
 });

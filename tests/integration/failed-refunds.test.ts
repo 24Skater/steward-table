@@ -1,5 +1,6 @@
 import { POST as refundRoute } from "@/app/api/orders/[orderId]/refund/route";
 import { POST as webhook } from "@/app/api/webhooks/stripe/route";
+import { sendOrderNotification } from "@/lib/notifications/email";
 import { refundCapturedPayment } from "@/lib/payments/stripe-refund";
 import type { OrderStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -105,12 +106,17 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
   async function failed(
     intent: string,
     id: string,
-    over: { type?: string; status?: string; metadata?: Record<string, string> } = {},
+    over: {
+      type?: string;
+      status?: string;
+      amount?: number;
+      metadata?: Record<string, string>;
+    } = {},
   ) {
     const object = {
       id,
       payment_intent: intent,
-      amount: 1000,
+      amount: over.amount ?? 1000,
       status: over.status ?? "failed",
       metadata: over.metadata ?? {},
     };
@@ -203,12 +209,110 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
 
   it("is written down when it fails before the automatic refund recorded it", async () => {
     const { orderId, intent } = await paid("CANCELED", "CAPTURED");
-    await failed(intent, `re_${run}_early`);
+    const id = `re_${run}_early`;
+    await failed(intent, id);
+    expect(await state(orderId)).toMatchObject({ refunds: ["FAILED"], notices: 1 });
+
+    // The sweep sends the same key, and Stripe repeats its first answer.
+    mocks.create.mockResolvedValue({ id, status: "pending", amount: 1000 });
+    await refundCapturedPayment(orderId);
     expect(await state(orderId)).toMatchObject({
       payment: "PARTIALLY_REFUNDED",
       refunds: ["FAILED"],
       notices: 1,
     });
+  });
+
+  const amounts = async (orderId: string) =>
+    (await raw.refund.findMany({ where: { orderId }, orderBy: { createdAt: "asc" } })).map((r) => [
+      r.status,
+      r.amount,
+    ]);
+
+  it("still refunds a canceled order when a dashboard refund of it failed", async () => {
+    const { orderId, intent } = await paid("CANCELED", "CAPTURED");
+    await failed(intent, `re_${run}_piece`, { amount: 200 });
+    expect(await state(orderId)).toMatchObject({ payment: "CAPTURED", notices: 1 });
+
+    mocks.create.mockResolvedValue({ id: `re_${run}_all`, status: "succeeded", amount: 1000 });
+    await refundCapturedPayment(orderId);
+    expect(await state(orderId)).toMatchObject({ payment: "REFUNDED" });
+    expect(await amounts(orderId)).toEqual([
+      ["FAILED", 200],
+      ["COMPLETED", 1000],
+    ]);
+  });
+
+  it("records the automatic refund when an earlier one fails while it is being sent", async () => {
+    const earlier = `re_${run}_earlier`;
+    const { orderId, intent } = await paid("CANCELED", "CAPTURED", [
+      { amount: 200, externalId: earlier },
+    ]);
+    mocks.create.mockImplementation(async () => {
+      await failed(intent, earlier, { amount: 200 });
+      return { id: `re_${run}_rest`, status: "succeeded", amount: 800 };
+    });
+    vi.mocked(sendOrderNotification).mockClear();
+
+    await refundCapturedPayment(orderId);
+
+    expect(await state(orderId)).toMatchObject({ payment: "PARTIALLY_REFUNDED" });
+    expect(await amounts(orderId)).toEqual([
+      ["FAILED", 200],
+      ["COMPLETED", 800],
+    ]);
+    expect(sendOrderNotification).toHaveBeenCalledWith(orderId, "PAYMENT_REFUNDED");
+  });
+
+  it("leaves a piece to be sent again when it fails while the rest is being refunded", async () => {
+    // 2.00 was refunded in Stripe's dashboard and never written down here.
+    const { orderId, intent } = await paid("CANCELED", "CAPTURED");
+    mocks.create.mockImplementation(async () => {
+      await failed(intent, `re_${run}_lost`, { amount: 200 });
+      return { id: `re_${run}_eight`, status: "succeeded", amount: 800 };
+    });
+
+    await refundCapturedPayment(orderId);
+
+    expect(await state(orderId)).toMatchObject({ payment: "PARTIALLY_REFUNDED" });
+    expect(await amounts(orderId)).toEqual([
+      ["FAILED", 200],
+      ["COMPLETED", 800],
+    ]);
+  });
+
+  it("writes the automatic refund down once when two copies of it run together", async () => {
+    const { orderId } = await paid("COMPLETED", "CAPTURED");
+    mocks.create.mockResolvedValue({ id: `re_${run}_twice`, status: "succeeded", amount: 1000 });
+    await Promise.all([refundCapturedPayment(orderId), refundCapturedPayment(orderId)]);
+    expect((await state(orderId)).refunds).toEqual(["COMPLETED"]);
+  });
+
+  // Each thing a row must be for a failure without our id or Stripe's to be taken as its.
+  it.each([
+    ["is of another amount", { amount: 300 }],
+    ["names another of Stripe's refunds", { externalId: `re_${run}_other` }],
+    ["is not confirmed", { status: "PENDING" as const }],
+    ["belongs to no card payment", { paymentId: null }],
+  ])("leaves a row that %s", async (_what, row) => {
+    const { orderId, intent } = await paid("COMPLETED", "REFUNDED");
+    const payment = await raw.payment.findFirstOrThrow({ where: { orderId } });
+    const kept = await raw.refund.create({
+      data: {
+        orderId,
+        paymentId: payment.id,
+        amount: 200,
+        reason: "test",
+        status: "COMPLETED",
+        ...row,
+      },
+    });
+
+    await failed(intent, `re_${run}_stray_${++count}`, { amount: 200 });
+
+    const after = await raw.refund.findUniqueOrThrow({ where: { id: kept.id } });
+    expect(after.status).toBe(kept.status);
+    expect((await state(orderId)).refunds).toHaveLength(2);
   });
 
   it("is not recorded as done when the automatic refund comes back failed", async () => {

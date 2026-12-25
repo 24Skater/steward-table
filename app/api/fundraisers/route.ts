@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
+import { BAD_TIME, instantOf, isTimeValue } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -31,8 +33,9 @@ const createFundraiserSchema = z.object({
   description: z.string().max(2000).nullish(),
   ministryId: z.string().nullish(),
   kitchenId: z.string().nullish(),
-  opensAt: z.string().datetime().nullish(),
-  closesAt: z.string().datetime().nullish(),
+  // The church's own clock, unless the value says its offset.
+  opensAt: z.string().refine(isTimeValue, BAD_TIME).nullish(),
+  closesAt: z.string().refine(isTimeValue, BAD_TIME).nullish(),
   minItemsForDelivery: z.number().int().min(1).max(1000).nullish(),
   items: z.array(itemSchema).min(1).max(100),
 });
@@ -73,6 +76,7 @@ export async function POST(req: NextRequest) {
   } = parsed.data;
 
   const membership = await membershipFor(session.user.memberships, churchId, req.method);
+  const zone = await churchZone(churchId);
   if (membership instanceof Response) return membership;
   if (!membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -117,8 +121,8 @@ export async function POST(req: NextRequest) {
         slug,
         description: description ?? null,
         status: "DRAFT",
-        opensAt: opensAt ? new Date(opensAt) : null,
-        closesAt: closesAt ? new Date(closesAt) : null,
+        opensAt: opensAt ? instantOf(opensAt, zone) : null,
+        closesAt: closesAt ? instantOf(closesAt, zone) : null,
         kitchenId: kitchenId ?? null,
         ministryId: ministryId ?? null,
         minItemsForDelivery: minItemsForDelivery ?? null,

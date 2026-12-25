@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { MAX_LINES, MAX_NOTES, MAX_QUANTITY, MAX_TEXT } from "@/lib/orders/check-input";
+import { findOrCreateCustomer } from "@/lib/orders/find-or-create-customer";
+import { orderContact } from "@/lib/orders/order-contact";
 import { type PricedLine, priceLines } from "@/lib/orders/price-lines";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
@@ -42,14 +44,6 @@ const CreateOrderSchema = z.object({
 type CreateOrderInput = z.infer<typeof CreateOrderSchema>;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function normalizePhone(raw: string): string {
-  return raw.replace(/\D/g, "");
-}
-
-function normalizeEmail(raw: string): string {
-  return raw.trim().toLowerCase();
-}
 
 /** The lines as they will be stored, priced from the database. */
 async function priceOrder(
@@ -142,63 +136,11 @@ export async function POST(req: NextRequest) {
   }
 
   // 8. Find or create customer
-  const phoneNormalized = body.customerPhone ? normalizePhone(body.customerPhone) : null;
-  const emailNormalized = body.customerEmail ? normalizeEmail(body.customerEmail) : null;
-
-  let customerId: string;
-
-  if (emailNormalized) {
-    // Try upsert on emailNormalized first
-    const existing = await db.customer.findFirst({
-      where: { churchId, emailNormalized },
-      select: { id: true },
-    });
-    if (existing) {
-      customerId = existing.id;
-    } else {
-      const created = await db.customer.create({
-        data: {
-          churchId,
-          name: body.customerName.trim(),
-          email: body.customerEmail ?? null,
-          emailNormalized,
-          phone: body.customerPhone ?? null,
-          phoneNormalized,
-        },
-        select: { id: true },
-      });
-      customerId = created.id;
-    }
-  } else if (phoneNormalized) {
-    const existing = await db.customer.findFirst({
-      where: { churchId, phoneNormalized },
-      select: { id: true },
-    });
-    if (existing) {
-      customerId = existing.id;
-    } else {
-      const created = await db.customer.create({
-        data: {
-          churchId,
-          name: body.customerName.trim(),
-          phone: body.customerPhone ?? null,
-          phoneNormalized,
-        },
-        select: { id: true },
-      });
-      customerId = created.id;
-    }
-  } else {
-    // No contact info — create anonymous customer record
-    const created = await db.customer.create({
-      data: {
-        churchId,
-        name: body.customerName.trim(),
-      },
-      select: { id: true },
-    });
-    customerId = created.id;
-  }
+  const customerId = await findOrCreateCustomer(churchId, {
+    customerName: body.customerName,
+    phone: body.customerPhone,
+    email: body.customerEmail,
+  });
 
   // 9. Calculate subtotal
   const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
@@ -247,6 +189,13 @@ export async function POST(req: NextRequest) {
             status: paymentStatus,
             amount: subtotal,
             currency: church.currency,
+            metadata: {
+              ...orderContact({
+                customerName: body.customerName,
+                email: body.customerEmail,
+                phone: body.customerPhone,
+              }),
+            },
           },
         },
         events: {

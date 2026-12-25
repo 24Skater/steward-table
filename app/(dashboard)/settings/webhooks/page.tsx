@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { appBaseUrl } from "@/lib/platform-domain";
 import { addressOfChurch } from "@/lib/platform/church-address";
 import { can } from "@/lib/rbac/can";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { Role } from "@prisma/client";
 import { redirect } from "next/navigation";
 
@@ -59,6 +61,7 @@ export default async function WebhooksPage() {
     },
     ...({ _bypassTenancyCheck: true } as object),
   })) as WebhookEventRow[];
+  const zone = await churchZone(membership.churchId);
 
   const appUrl = await addressOfChurch(membership.churchId, appBaseUrl());
   const webhookEndpoint = `${appUrl}/api/webhooks/stripe`;
@@ -113,7 +116,10 @@ export default async function WebhooksPage() {
                   return (
                     <tr key={event.id} className="hover:bg-slate-50 transition-colors">
                       <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
-                        {new Date(event.createdAt).toLocaleString()}
+                        {formatIn(zone, new Date(event.createdAt), {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <code className="font-mono text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">

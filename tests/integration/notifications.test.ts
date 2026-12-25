@@ -56,6 +56,14 @@ it("tells only those who can refund about a failed refund", async () => {
   expect(await types("admin")).toContain("refund_failed");
 });
 
+it("tells only administrators that Stripe refuses the key", async () => {
+  await notice("stripe_key_refused");
+  const types = async (name: string) => (await list(name)).notifications.map((n) => n.type);
+  expect(await types("cook")).not.toContain("stripe_key_refused");
+  expect(await types("staff")).not.toContain("stripe_key_refused");
+  expect(await types("admin")).toContain("stripe_key_refused");
+});
+
 it("marks read for the person who read it, not for everybody", async () => {
   const low = await notice("low_stock");
   expect((await mark("staff", { all: true })).status).toBe(200);

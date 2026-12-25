@@ -160,16 +160,18 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-function TypedContact({
+export function TypedContact({
   customer,
   contact,
 }: {
-  customer: { name: string; email: string | null };
+  customer: { name: string; email: string | null; phone: string | null };
   contact: OrderContact;
 }) {
+  const digits = (phone?: string | null) => phone?.replace(/\D/g, "");
   const typed = [
     contact.contactName !== customer.name && contact.contactName,
     contact.contactEmail !== customer.email && contact.contactEmail,
+    digits(contact.contactPhone) !== digits(customer.phone) && contact.contactPhone,
   ].filter(Boolean);
   if (typed.length === 0) return null;
   return (

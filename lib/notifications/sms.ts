@@ -43,9 +43,12 @@ export async function handleSmsEffect(
 
   const { customer, number, fulfillment, churchId, church } = resolved;
 
-  // Skip if the customer has no phone or has not opted in
-  if (!customer.phone) return;
-  if (!customer.smsOptIn && !contactOf(resolved.payments).smsOptIn) return;
+  // To the number typed for this order. Consent stored for another number is not for it.
+  const contact = contactOf(resolved.payments);
+  const to = contact.contactPhone ?? customer.phone;
+  const digits = (phone: string | null) => phone?.replace(/\D/g, "");
+  const consented = customer.smsOptIn && digits(to) === digits(customer.phone);
+  if (!to || !(contact.smsOptIn || consented)) return;
 
   let body: string;
 
@@ -69,5 +72,5 @@ export async function handleSmsEffect(
   }
 
   // SMS sending is best-effort — never throw, never block order flow
-  await sendSms(customer.phone, body, churchId).catch(() => undefined);
+  await sendSms(to, body, churchId).catch(() => undefined);
 }

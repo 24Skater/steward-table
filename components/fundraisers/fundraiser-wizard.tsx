@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
+import { formatIn, instantOf } from "@/lib/time/church-time";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -40,6 +41,7 @@ interface FundraiserWizardProps {
   ministries: Ministry[];
   kitchens: Kitchen[];
   cloneFromCatalogId: string | null;
+  timeZone?: string | null;
 }
 
 type SectionId = "basics" | "items" | "delivery" | "publish";
@@ -89,6 +91,7 @@ export function FundraiserWizard({
   ministries: initialMinistries,
   kitchens,
   cloneFromCatalogId,
+  timeZone,
 }: FundraiserWizardProps) {
   const router = useRouter();
   const [openSection, setOpenSection] = useState<SectionId>("basics");
@@ -197,7 +200,7 @@ export function FundraiserWizard({
           description: description.trim() || null,
           ministryId: resolvedMinistryId,
           kitchenId: kitchenId || null,
-          closesAt: closesAt ? new Date(closesAt).toISOString() : null,
+          closesAt: closesAt || null,
           opensAt: new Date().toISOString(),
           minItemsForDelivery: minItemsForDelivery ? Number(minItemsForDelivery) : null,
           items: validItems.map((item) => ({
@@ -336,7 +339,7 @@ export function FundraiserWizard({
               value={closesAt}
               onChange={(e) => setClosesAt(e.target.value)}
             />
-            {saleHasClosed(closesAt) && (
+            {saleHasClosed(closesAt && instantOf(closesAt, timeZone)) && (
               <p role="alert" className="mt-1 text-sm text-amber-700">
                 {CLOSED_WARNING}
               </p>
@@ -510,7 +513,11 @@ export function FundraiserWizard({
             <strong>{name || "Untitled"}</strong> · {items.filter((i) => i.name.trim()).length}{" "}
             items
             {minItemsForDelivery && ` · delivery at ${minItemsForDelivery}+ items`}
-            {closesAt && ` · closes ${new Date(closesAt).toLocaleString()}`}
+            {closesAt &&
+              ` · closes ${formatIn(timeZone, instantOf(closesAt, timeZone), {
+                dateStyle: "short",
+                timeStyle: "short",
+              })}`}
           </p>
           {!createdCatalogId ? (
             <div className="flex gap-2">

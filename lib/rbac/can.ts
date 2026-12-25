@@ -338,6 +338,10 @@ async function resolvePermission(
   }
 }
 
+/** Staff see today's reports only; a viewer's and an administrator's reach any range. */
+export const seesPastReports = (roles: readonly string[]) =>
+  roles.some((role) => ["OWNER", "ADMIN", "VIEWER"].includes(role));
+
 /** The permission needed to move an order to this status. */
 export function statusAction(to: string): "order.cancel" | "order.refund" | "order.update" {
   if (to === "CANCELED") return "order.cancel";

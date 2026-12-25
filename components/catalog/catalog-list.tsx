@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { Role } from "@/lib/auth/types";
 import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
 import { ADMIN_UP, STAFF_UP } from "@/lib/rbac/nav";
+import { formatIn } from "@/lib/time/church-time";
 import { Copy, HandCoins, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -15,15 +16,17 @@ interface CatalogListProps {
   initialCatalogs: Catalog[];
   churchId: string;
   roles: readonly Role[];
+  /** The church's: sale times are shown and typed on its clock. */
+  timeZone?: string | null;
 }
 
 function formatRevenue(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
-function formatWindow(catalog: Catalog): string {
+function formatWindow(catalog: Catalog, zone?: string | null): string {
   const fmt = (d: Date | string) =>
-    new Date(d).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+    formatIn(zone, new Date(d), { dateStyle: "short", timeStyle: "short" });
   if (catalog.opensAt && catalog.closesAt)
     return `${fmt(catalog.opensAt)} – ${fmt(catalog.closesAt)}`;
   if (catalog.opensAt) return `Opens ${fmt(catalog.opensAt)}`;
@@ -45,10 +48,11 @@ interface CatalogRowProps {
   mayFundraise: boolean;
   /** Open, close, edit and delete are for administrators. */
   mayEdit: boolean;
+  timeZone?: string | null;
 }
 
 function CatalogRow(props: CatalogRowProps) {
-  const { catalog, onUpdated, onDeleted, mayFundraise, mayEdit } = props;
+  const { catalog, onUpdated, onDeleted, mayFundraise, mayEdit, timeZone } = props;
   const [editOpen, setEditOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
 
@@ -113,7 +117,7 @@ function CatalogRow(props: CatalogRowProps) {
 
         {/* Window */}
         <td className="py-3 px-3 text-xs text-slate-500 whitespace-nowrap">
-          {formatWindow(catalog)}
+          {formatWindow(catalog, timeZone)}
         </td>
 
         {/* Items */}
@@ -186,6 +190,7 @@ function CatalogRow(props: CatalogRowProps) {
         open={editOpen}
         onOpenChange={setEditOpen}
         catalog={catalog}
+        timeZone={timeZone}
         onUpdated={(updated) => {
           onUpdated(updated);
           setEditOpen(false);
@@ -195,7 +200,7 @@ function CatalogRow(props: CatalogRowProps) {
   );
 }
 
-export function CatalogList({ initialCatalogs, churchId, roles }: CatalogListProps) {
+export function CatalogList({ initialCatalogs, churchId, roles, timeZone }: CatalogListProps) {
   const mayFundraise = roles.some((role) => STAFF_UP.includes(role));
   const mayEditCatalogs = roles.some((role) => ADMIN_UP.includes(role));
   const [catalogs, setCatalogs] = useState(initialCatalogs);
@@ -316,6 +321,7 @@ export function CatalogList({ initialCatalogs, churchId, roles }: CatalogListPro
                   onDeleted={handleDeleted}
                   mayFundraise={mayFundraise}
                   mayEdit={mayEditCatalogs}
+                  timeZone={timeZone}
                 />
               ))}
             </tbody>

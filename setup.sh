@@ -17,9 +17,9 @@ err()  { echo "${RED}✗ $*${RESET}" >&2; exit 1; }
 echo ""
 echo "Checking required tools..."
 
-command -v node &>/dev/null || err "node is not installed. Install Node.js >=20 from https://nodejs.org"
-NODE_VERSION=$(node -e "process.exit(parseInt(process.versions.node) < 20 ? 1 : 0)" 2>/dev/null) \
-  || err "Node.js >=20 is required. Current: $(node --version). Upgrade at https://nodejs.org"
+command -v node &>/dev/null || err "node is not installed. Install Node.js >=22 from https://nodejs.org"
+NODE_VERSION=$(node -e "process.exit(parseInt(process.versions.node) < 22 ? 1 : 0)" 2>/dev/null) \
+  || err "Node.js >=22 is required. Current: $(node --version). Upgrade at https://nodejs.org"
 ok "node $(node --version)"
 
 command -v pnpm &>/dev/null || err "pnpm is not installed. Install with: npm install -g pnpm"

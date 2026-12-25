@@ -4,12 +4,15 @@ import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
 import { addressOfChurch } from "@/lib/platform/church-address";
+import { withinLimits } from "@/lib/rate-limit";
 import { can } from "@/lib/rbac/can";
 import type { Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
 const INVITABLE_ROLES: Role[] = ["ADMIN", "STAFF", "COOK", "DRIVER", "VIEWER"];
 const INVITATION_TTL_DAYS = 7;
+// Enough to set up a whole team at once, too few to mail strangers with.
+const INVITES_PER_HOUR = 30;
 
 /** False when no email went out; a failure never blocks the invitation. */
 async function sendInvitation(to: string, role: Role, inviteUrl: string): Promise<boolean> {
@@ -117,6 +120,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "A pending invitation already exists for this email" },
       { status: 409 },
+    );
+  }
+
+  // Last, so that a request refused above uses none of the hour's invitations.
+  if (!(await withinLimits([[`invites:${membership.churchId}`, INVITES_PER_HOUR]]))) {
+    return NextResponse.json(
+      { error: "Too many invitations at once. Try again in an hour." },
+      { status: 429 },
     );
   }
 

@@ -85,7 +85,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
   // A cancel sends mail too, so it is limited like the order that preceded it.
   const loud = await mayMessageGuest(req.headers, order.churchId, {
     email: contactOf(order.payments).contactEmail ?? order.customer.email,
-    phone: order.customer.phone,
+    phone: contactOf(order.payments).contactPhone ?? order.customer.phone,
   });
   try {
     await transition(orderId, "CANCELED", {

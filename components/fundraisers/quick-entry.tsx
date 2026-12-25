@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSendQueue } from "@/hooks/use-send-queue";
+import { serves } from "@/lib/delivery/serves";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { useMemo, useState } from "react";
 
@@ -35,6 +36,8 @@ export interface QuickEntryCatalog {
   minItemsForDelivery: number | null;
   deliveryEnabled: boolean;
   items: QuickEntryItem[];
+  /** By name, as the server takes the first one that serves a postcode. */
+  zones: { name: string; postalCodes: string[]; feeCents: number }[];
 }
 
 interface CartLine {
@@ -51,6 +54,7 @@ interface QuickEntryProps {
   endpoint: string; // POST target (staff or volunteer door)
   takerLabel: string; // "as Maria" strip text
   extraPayload?: Record<string, unknown>; // e.g. { volunteerName }
+  mayWaiveFee?: boolean;
 }
 
 function formatCents(cents: number): string {
@@ -61,7 +65,13 @@ function lineUnitPrice(line: CartLine): number {
   return line.basePrice + line.modifiers.reduce((s, m) => s + m.priceDelta, 0);
 }
 
-export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: QuickEntryProps) {
+export function QuickEntry({
+  catalog,
+  endpoint,
+  takerLabel,
+  extraPayload,
+  mayWaiveFee,
+}: QuickEntryProps) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pickerItem, setPickerItem] = useState<QuickEntryItem | null>(null);
@@ -71,6 +81,7 @@ export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: Quic
   const [fulfillment, setFulfillment] = useState<"PICKUP" | "DELIVERY">("PICKUP");
   const [address, setAddress] = useState({ line1: "", city: "", region: "", postalCode: "" });
   const [markPaidCash, setMarkPaidCash] = useState(false);
+  const [waiveFee, setWaiveFee] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { enqueue, pending, lastResult, lastRejection, hasStuckSubmits } = useSendQueue(
@@ -82,6 +93,12 @@ export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: Quic
   const total = useMemo(() => cart.reduce((s, l) => s + lineUnitPrice(l) * l.quantity, 0), [cart]);
   const deliveryEligible =
     catalog.deliveryEnabled && isDeliveryEligible(itemCount, catalog.minItemsForDelivery);
+
+  const zone =
+    fulfillment === "DELIVERY"
+      ? catalog.zones.find((z) => serves(z, address.postalCode))
+      : undefined;
+  const fee = zone && !waiveFee ? zone.feeCents : 0;
 
   // Auto-flip back to pickup if the cart drops below the delivery threshold
   if (fulfillment === "DELIVERY" && !deliveryEligible) {
@@ -143,6 +160,7 @@ export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: Quic
     setFulfillment("PICKUP");
     setAddress({ line1: "", city: "", region: "", postalCode: "" });
     setMarkPaidCash(false);
+    setWaiveFee(false);
     setSheetOpen(false);
     setError(null);
   }
@@ -164,6 +182,7 @@ export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: Quic
       fulfillment,
       deliveryAddress: fulfillment === "DELIVERY" ? { ...address, country: "US" } : null,
       markPaidCash,
+      ...(waiveFee && { waiveDeliveryFee: true }),
       items: cart.map((l) => ({
         itemId: l.itemId,
         catalogId: catalog.catalogId,
@@ -358,6 +377,26 @@ export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: Quic
                       onChange={(e) => setAddress((a) => ({ ...a, postalCode: e.target.value }))}
                     />
                   </div>
+                  {zone && mayWaiveFee && (
+                    <label className="flex items-center gap-2 text-sm text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={!waiveFee}
+                        onChange={(e) => setWaiveFee(!e.target.checked)}
+                      />
+                      Delivery fee ({zone.name}): {formatCents(zone.feeCents)}
+                    </label>
+                  )}
+                  {zone && !mayWaiveFee && (
+                    <p className="text-sm text-slate-600">
+                      Delivery fee ({zone.name}): {formatCents(zone.feeCents)}
+                    </p>
+                  )}
+                  {!zone && catalog.zones.length > 0 && address.postalCode.trim() && (
+                    <p className="text-sm text-amber-700">
+                      No delivery zone covers this ZIP, so no fee is added.
+                    </p>
+                  )}
                 </div>
               )}
               <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -370,7 +409,7 @@ export function QuickEntry({ catalog, endpoint, takerLabel, extraPayload }: Quic
               </label>
               {error && <p className="text-sm text-red-600">{error}</p>}
               <Button className="h-14 w-full text-lg" onClick={handleSubmit}>
-                Submit — {formatCents(total)} · Next order
+                Submit — {formatCents(total + fee)} · Next order
               </Button>
             </div>
           </div>

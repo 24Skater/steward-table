@@ -1,6 +1,7 @@
 import { CatalogList } from "@/components/catalog/catalog-list";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { churchZone } from "@/lib/time/church-zone";
 import { redirect } from "next/navigation";
 
 export default async function CatalogPage() {
@@ -56,6 +57,7 @@ export default async function CatalogPage() {
         initialCatalogs={catalogs}
         churchId={membership.churchId}
         roles={membership.roles}
+        timeZone={await churchZone(membership.churchId)}
       />
     </main>
   );

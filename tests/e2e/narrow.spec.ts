@@ -156,5 +156,25 @@ for (const width of [320, 1280]) {
     // A progress step's name stays on one line, not broken mid-word.
     const label = await page.getByText("Awaiting Pickup", { exact: true }).boundingBox();
     if (width === 320) expect(label?.height).toBeLessThan(24);
+
+    // The same order as staff print it.
+    const id = new URL(page.url()).pathname.split("/").pop();
+    await page.addInitScript(() => {
+      window.print = () => {};
+    });
+    await signIn(page);
+    await page.goto(`/orders/${id}/print`);
+    await fits(page, "printed order", width);
+    // Each line shows the whole of its name and its price.
+    const cut = await page.locator(".item-row > span:not(.item-dots)").evaluateAll((spans) =>
+      spans
+        .filter((s) => {
+          const row = s.parentElement as HTMLElement;
+          const past = s.getBoundingClientRect().right > row.getBoundingClientRect().right + 1;
+          return past || s.scrollWidth > s.clientWidth + 1;
+        })
+        .map((s) => s.textContent),
+    );
+    expect(cut).toEqual([]);
   });
 }

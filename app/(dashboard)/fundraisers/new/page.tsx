@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { churchZone } from "@/lib/time/church-zone";
 import { redirect } from "next/navigation";
 
 interface PageProps {
@@ -46,6 +47,7 @@ export default async function NewFundraiserPage({ searchParams }: PageProps) {
         ministries={ministries}
         kitchens={kitchens}
         cloneFromCatalogId={cloneFrom ?? null}
+        timeZone={await churchZone(membership.churchId)}
       />
     </main>
   );

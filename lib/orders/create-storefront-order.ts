@@ -1,8 +1,10 @@
 import { db } from "@/lib/db";
+import { serves } from "@/lib/delivery/serves";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { mayMessageGuest } from "@/lib/notifications/guest-limits";
 import { churchPayments } from "@/lib/orders/church-payments";
 import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
+import { findOrCreateCustomer } from "@/lib/orders/find-or-create-customer";
 import { orderContact } from "@/lib/orders/order-contact";
 import { takesAtCounter } from "@/lib/orders/payment-methods";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
@@ -60,6 +62,8 @@ export interface CreateOrderParams {
   takenByName?: string | null;
   clientRequestId?: string | null;
   markPaidCash?: boolean;
+  /** Staff taking the order may leave the zone's delivery fee off. */
+  waiveDeliveryFee?: boolean;
   /** Given by callers the public can reach, whose messages are limited. */
   headers?: Headers;
 }
@@ -130,7 +134,8 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   // 6. Totals and payment method resolution
   const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
   const tipAmount = typeof params.tip === "number" && params.tip >= 0 ? Math.round(params.tip) : 0;
-  const deliveryFee = params.fulfillment === "DELIVERY" ? (zone?.feeCents ?? 0) : 0;
+  const charged = params.fulfillment === "DELIVERY" && !params.waiveDeliveryFee;
+  const deliveryFee = charged ? (zone?.feeCents ?? 0) : 0;
   const orderTotal = subtotal + deliveryFee + tipAmount;
 
   const resolvedPaymentMethod: PaymentMethod =
@@ -269,80 +274,17 @@ async function checkedLines(params: CreateOrderParams) {
   if (!Array.isArray(lines)) {
     return { ok: false as const, status: 400, error: lines.error };
   }
-  const zone = params.zoneId
-    ? await db.deliveryZone.findFirst({
-        where: { id: params.zoneId, churchId: params.churchId },
-        select: { id: true, feeCents: true },
-      })
-    : null;
-  return { ok: true as const, lines, zone };
+  return { ok: true as const, lines, zone: await zoneAtCounter(params) };
 }
 
-/**
- * Guest customer find-or-create with dedup:
- * phone-normalized first, then email, then anonymous. A match is used as it is:
- * see order-contact.ts.
- */
-async function findOrCreateCustomer(
-  churchId: string,
-  params: Pick<CreateOrderParams, "customerName" | "phone" | "email" | "smsOptIn">,
-): Promise<string> {
-  const phoneNormalized = params.phone?.replace(/\D/g, "") || null;
-  const emailNormalized = params.email?.trim().toLowerCase() || null;
-
-  if (phoneNormalized) {
-    const existing = await db.customer.findFirst({
-      where: { churchId, phoneNormalized },
-      select: { id: true },
-    });
-
-    if (existing) return existing.id;
-
-    const created = await db.customer.create({
-      data: {
-        churchId,
-        name: params.customerName.trim(),
-        phone: params.phone ?? null,
-        phoneNormalized,
-        email: params.email?.trim() ?? null,
-        emailNormalized,
-        smsOptIn: params.smsOptIn ?? false,
-      },
-      select: { id: true },
-    });
-    return created.id;
-  }
-
-  if (emailNormalized) {
-    // No phone but email — try dedup by email
-    const existing = await db.customer.findFirst({
-      where: { churchId, emailNormalized },
-      select: { id: true },
-    });
-
-    if (existing) {
-      return existing.id;
-    }
-
-    const created = await db.customer.create({
-      data: {
-        churchId,
-        name: params.customerName.trim(),
-        email: params.email?.trim(),
-        emailNormalized,
-      },
-      select: { id: true },
-    });
-    return created.id;
-  }
-
-  // No phone, no email — create anonymous guest customer
-  const created = await db.customer.create({
-    data: {
-      churchId,
-      name: params.customerName.trim(),
-    },
-    select: { id: true },
+/** The named zone if it serves the postcode, or else the one that does. None serving it: no fee. */
+async function zoneAtCounter(params: CreateOrderParams) {
+  if (params.fulfillment !== "DELIVERY" && !params.zoneId) return null;
+  const zones = await db.deliveryZone.findMany({
+    where: { churchId: params.churchId },
+    orderBy: { name: "asc" },
   });
-  return created.id;
+  const code = params.deliveryAddress?.postalCode ?? "";
+  const serving = zones.filter((z) => serves(z, code));
+  return serving.find((z) => z.id === params.zoneId) ?? serving[0] ?? null;
 }

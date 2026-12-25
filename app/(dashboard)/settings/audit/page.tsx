@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac/can";
+import { formatIn } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { Role } from "@prisma/client";
 import { redirect } from "next/navigation";
 
@@ -19,7 +21,7 @@ interface AuditLogRow {
   } | null;
 }
 
-function formatRelativeTime(date: Date): string {
+function formatRelativeTime(date: Date, zone: string | null): string {
   const now = Date.now();
   const diffMs = now - date.getTime();
   const diffSec = Math.floor(diffMs / 1000);
@@ -34,7 +36,7 @@ function formatRelativeTime(date: Date): string {
   if (diffHour < 24) return rtf.format(-diffHour, "hour");
   if (diffDay < 30) return rtf.format(-diffDay, "day");
 
-  return date.toLocaleDateString("en-US", {
+  return formatIn(zone, date, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -84,6 +86,7 @@ export default async function AuditLogPage() {
     },
     ...({ _bypassTenancyCheck: true } as object),
   })) as AuditLogRow[];
+  const zone = await churchZone(membership.churchId);
 
   return (
     <div className="flex flex-col h-full">
@@ -117,7 +120,7 @@ export default async function AuditLogPage() {
                 {rawLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
-                      {formatRelativeTime(new Date(log.createdAt))}
+                      {formatRelativeTime(new Date(log.createdAt), zone)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.actor ? (

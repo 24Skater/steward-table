@@ -242,10 +242,10 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
 
     it("limits one church", async () => {
       const id = `church-${run}-busy`;
-      const yes = await allowed(302, () =>
-        mayMessageGuest(new Headers(), id, { email: address() }),
-      );
-      expect(yes).toBe(300);
+      // All but two of the hour's 300, written at once: asking 300 times takes too long.
+      await useUp(`church:${id}`, 298);
+      const yes = await allowed(4, () => mayMessageGuest(new Headers(), id, { email: address() }));
+      expect(yes).toBe(2);
     });
 
     it("lets no more than the limit through at once, and only for an hour", async () => {
