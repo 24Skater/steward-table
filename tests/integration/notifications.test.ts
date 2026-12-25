@@ -83,3 +83,11 @@ it("lets nobody mark a notice that is not theirs to see", async () => {
     (await raw.notification.findUniqueOrThrow({ where: { id: personal.id } })).readAt,
   ).toBeNull();
 });
+
+it("still counts as read what was read before reads were kept by person", async () => {
+  const old = await raw.notification.create({
+    data: { churchId: church.churchId, type: "low_stock", body: "old", readAt: new Date() },
+  });
+  const seen = (await list("admin")).notifications as { id?: string; readAt: string | null }[];
+  expect(seen.find((n) => n.id === old.id)?.readAt).toBe(old.readAt?.toISOString());
+});

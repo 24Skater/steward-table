@@ -81,3 +81,14 @@ it("makes one order of a request sent twice, even at once for the last place", a
   // Someone else's request for that time is still refused.
   expect((await order({ ...sent, clientRequestId: "g-2" })).status).toBe(422);
 });
+
+it("holds a request that names no way of paying to a card-only church", async () => {
+  await accept(false, false);
+  for (const provider of ["stripe", "stripe_webhook"]) {
+    await raw.apiKey.create({
+      data: { churchId: church.churchId, provider, label: provider, encrypted: Buffer.from("x") },
+    });
+  }
+  expect((await order()).status).toBe(422);
+  expect((await order({ paymentMethod: "pay_on_pickup" })).status).toBe(422);
+});

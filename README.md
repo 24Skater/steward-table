@@ -161,6 +161,8 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   sold out yourself. You will get a notice when an item drops to its low stock level.
   Orders move the count of an item that is itself on a catalog; an item added on the
   Inventory page is new, and is not on one.
+  Stock is taken just after an order is saved: if the server stops in between, that
+  order takes nothing, so count now and then.
 - **Before upgrading, check your church's time zone** in Settings. Pickup times,
   tickets, emails, reports and exports now use it; earlier versions used the server's
   clock, so a wrong zone did no harm. A church that never chose one may be set to
