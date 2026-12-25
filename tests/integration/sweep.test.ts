@@ -4,6 +4,8 @@ import { type Church, cleanUp, makeChurch, raw } from "./two-churches";
 
 const mocks = vi.hoisted(() => ({
   effects: [] as { orderId: string; kind: string }[],
+  quiet: [] as { orderId: string; kind: string }[],
+  onQuiet: undefined as ((orderId: string) => Promise<void>) | undefined,
   churches: new Set<string>(),
   refund: vi.fn(),
 }));
@@ -18,6 +20,12 @@ vi.mock("@/lib/orders/effect-queue", () => ({
   effectQueue: {
     enqueue: async (effect: { orderId: string; kind: string }) => {
       mocks.effects.push(effect);
+    },
+  },
+  quietQueue: {
+    enqueue: async (effect: { orderId: string; kind: string }) => {
+      mocks.quiet.push(effect);
+      await mocks.onQuiet?.(effect.orderId);
     },
   },
 }));
@@ -228,6 +236,45 @@ describe.skipIf(!process.env.DATABASE_URL)("no-show sweep", () => {
     expect(await statusOf(cashDue)).toBe("CANCELED");
     // Someone may still ask for it again, has taken money for it, or can still pay by card.
     for (const id of [fresh, paid, card]) expect(await statusOf(id)).toBe("DRAFT");
+    // Nothing added to this step later can reach these guests.
+    expect(mocks.effects.filter((e) => [left, cashDue].includes(e.orderId))).toEqual([]);
+  });
+
+  it("leaves a half-placed order alone once it is placed after the list was read", async () => {
+    const make = async () => {
+      const { id } = await raw.order.create({
+        data: {
+          churchId: church.churchId,
+          catalogId: church.catalogId,
+          customerId,
+          number: ++number,
+          channel: "ONLINE",
+          fulfillment: "PICKUP",
+          status: "DRAFT",
+          currency: "USD",
+          subtotal: 1000,
+          tax: 0,
+          total: 1000,
+          receiptLanguageVersion: 1,
+          createdAt: new Date(Date.now() - DAY),
+        },
+      });
+      return id;
+    };
+    const ids = [await make(), await make()];
+    // Canceling one is the moment the guest of the other asks for it again.
+    let placed = "";
+    mocks.onQuiet = async (orderId) => {
+      if (placed || !ids.includes(orderId)) return;
+      placed = ids.find((id) => id !== orderId) as string;
+      await raw.order.update({ where: { id: placed }, data: { status: "SUBMITTED" } });
+    };
+
+    await run();
+
+    mocks.onQuiet = undefined;
+    expect(placed).not.toBe("");
+    expect(await statusOf(placed)).toBe("SUBMITTED");
   });
 
   it("limits how many refunds one run makes", async () => {

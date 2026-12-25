@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { effectQueue } from "@/lib/orders/effect-queue";
+import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
 import { retryRefunds } from "@/lib/payments/retry-refunds";
 import { type NextRequest, NextResponse } from "next/server";
@@ -29,7 +29,8 @@ async function cancelHalfPlaced(now: number): Promise<number> {
       await transition(id, "CANCELED", {
         reason: "No-show sweep: the order was never placed",
         onlyFrom: ["DRAFT"],
-        queue: effectQueue,
+        // These guests were never told of the order, so hear nothing of its end.
+        queue: quietQueue,
       });
       canceled++;
     } catch (err) {
