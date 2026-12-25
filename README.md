@@ -146,8 +146,11 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   ones, which gives their pickup times back.
 - **Staff see today's reports only.** Week and month are for administrators, owners
   and viewers.
-- **Quick entry now charges the zone's delivery fee**, as the storefront does, on
-  orders saved offline too. Staff can take it off; volunteers cannot.
+- **Quick entry now charges the zone's delivery fee**, as the storefront does. Staff
+  can take it off; volunteers cannot.
+- **Before upgrading, send every order waiting on an offline tablet or phone.** One
+  saved offline with cash already taken would otherwise be stored with the fee added
+  and shown as paid in full.
 - **Sale opening and closing times are on your church's clock**, not that of the
   browser they are typed in. Times already saved keep their moment: check any sale
   still to open or close. If you call the catalog or fundraiser API yourself, a time
