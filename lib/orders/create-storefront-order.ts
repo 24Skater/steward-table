@@ -276,7 +276,7 @@ async function checkedLines(params: CreateOrderParams) {
   return { ok: true as const, lines, zone: await zoneAtCounter(params) };
 }
 
-/** The zone named, or else the one serving the postcode, as at checkout. Staff are not held to one. */
+/** The named zone if it serves the postcode, or else the one that does. None serving it: no fee. */
 async function zoneAtCounter(params: CreateOrderParams) {
   if (params.fulfillment !== "DELIVERY" && !params.zoneId) return null;
   const zones = await db.deliveryZone.findMany({
@@ -284,7 +284,8 @@ async function zoneAtCounter(params: CreateOrderParams) {
     orderBy: { name: "asc" },
   });
   const code = params.deliveryAddress?.postalCode ?? "";
-  return zones.find((z) => z.id === params.zoneId) ?? zones.find((z) => serves(z, code)) ?? null;
+  const serving = zones.filter((z) => serves(z, code));
+  return serving.find((z) => z.id === params.zoneId) ?? serving[0] ?? null;
 }
 
 /**

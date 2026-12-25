@@ -87,6 +87,22 @@ describe.skipIf(!process.env.DATABASE_URL)("delivery fee in quick entry", () => 
     expect((await byVolunteer({ waiveDeliveryFee: true })).total).toBe(2300);
   });
 
+  it("uses a named zone only if it serves the postcode", async () => {
+    const zone = (name: string, feeCents: number, postalCodes: string[]) =>
+      raw.deliveryZone.create({
+        data: { churchId: church.churchId, name, feeCents, postalCodes },
+      });
+    const cheap = await zone("Zz cheap", 100, ["11111"]);
+    const also = await zone("Zz also", 500, ["00000"]);
+    try {
+      expect((await byVolunteer({ zoneId: cheap.id })).total).toBe(2300);
+      const named = await byStaff({ zoneId: also.id });
+      expect([named.total, named.deliveryInfo?.zoneId]).toEqual([2500, also.id]);
+    } finally {
+      await raw.deliveryZone.deleteMany({ where: { id: { in: [cheap.id, also.id] } } });
+    }
+  });
+
   it("charges nothing where no zone serves the postcode, or for pickup", async () => {
     const elsewhere = { line1: "1 St", city: "T", region: "R", postalCode: "99999", country: "US" };
     expect((await byStaff({ deliveryAddress: elsewhere })).total).toBe(2000);
