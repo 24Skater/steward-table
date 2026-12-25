@@ -4,6 +4,7 @@ import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
 import { POST as stripeWebhook } from "@/app/api/webhooks/stripe/route";
 import { NextRequest } from "next/server";
+import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Church, cleanUp, makeChurch, makeUser, params, post, raw } from "./two-churches";
 
@@ -192,6 +193,8 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
 
     await age(30);
     expect(await noonFree()).toBe(false);
+    await age(44);
+    expect(await noonFree()).toBe(false);
     expect((await checkout(sent)).status).toBe(422);
     await age(46);
     expect(await noonFree()).toBe(true);
@@ -200,6 +203,15 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(await noonFree()).toBe(false);
     await raw.payment.updateMany({ where: { orderId: order.id }, data: { status: "PENDING" } });
     expect((await checkout(sent)).status).toBe(200);
+
+    // Only a card checkout is walked away from: these two keep their place for good.
+    await raw.order.updateMany({ where: { churchId }, data: { status: "CANCELED" } });
+    await raw.order.update({ where: { id: order.id }, data: { status: "SUBMITTED" } });
+    await age(600);
+    expect(await noonFree()).toBe(false);
+    await raw.order.update({ where: { id: order.id }, data: { status: "DRAFT" } });
+    await raw.payment.updateMany({ where: { orderId: order.id }, data: { method: "CASH" } });
+    expect(await noonFree()).toBe(false);
   });
 
   it("takes nothing about who took or paid for a free order from the guest", async () => {
@@ -218,6 +230,53 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     });
     expect(order).toMatchObject({ takenById: null, takenByName: null });
     expect(order.payments[0]?.status).toBe("PENDING");
+  });
+
+  it("asks the guest to start over when Stripe will not open the page", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.checkout.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        param: "expires_at",
+        message: "too soon",
+      }),
+    );
+
+    const res = await checkout(cart({ clientRequestId: "key-refused" }));
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("Reload the page and order again.");
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("payment page"),
+      expect.objectContaining({ param: "expires_at" }),
+    );
+    log.mockRestore();
+  });
+
+  it("counts the page's life from when the order was saved, however late it is asked", async () => {
+    const sent = cart({ clientRequestId: "key-late" });
+    await checkout(sent);
+    const { id } = await raw.order.findFirstOrThrow({
+      where: { churchId: church.churchId, clientRequestId: "key-late" },
+    });
+    const createdAt = new Date(Date.now() - 30 * 60_000);
+    await raw.order.update({ where: { id }, data: { createdAt } });
+
+    await checkout(sent);
+
+    const [{ expires_at }] = mocks.checkout.mock.calls.at(-1) ?? [];
+    expect(expires_at).toBe(Math.floor(createdAt.getTime() / 1000) + 40 * 60);
+  });
+
+  it("keeps who to tell once the payment page is open", async () => {
+    const typed = { customerName: "Ana", email: "ana@example.org", phone: "5550001111" };
+    const { orderId } = await placed({ ...typed, smsOptIn: true });
+    expect((await orderRow(orderId)).payments[0]?.metadata).toEqual({
+      contactName: "Ana",
+      contactEmail: "ana@example.org",
+      smsOptIn: true,
+      checkoutSessionId: "cs_test",
+    });
   });
 
   it.each(["PICKUP", "DINE_IN"])("charges no delivery fee for %s", async (fulfillment) => {

@@ -13,7 +13,7 @@ import { instantOf } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 
 interface CartModifierPayload {
   groupName: string;
@@ -91,7 +91,18 @@ async function freeOrder(
 /** Sends the guest to pay, with the pass that lets this browser see the order. */
 async function payAt(stripe: Stripe, orderId: string, churchId: string, body: CheckoutRequestBody) {
   const { churchSlug, email } = body;
-  const page = await openPaymentPage(stripe, { orderId, churchId, churchSlug, email });
+  let page: Stripe.Checkout.Session;
+  try {
+    page = await openPaymentPage(stripe, { orderId, churchId, churchSlug, email });
+  } catch (err) {
+    if (!(err instanceof Stripe.errors.StripeError)) throw err;
+    // Not the message: it can quote what the guest typed.
+    const { type, code, param } = err;
+    console.error("[stripe-checkout] payment page refused", { orderId, type, code, param });
+    // Stripe answers this key the same way for a day, and a late retry asks for an
+    // expiry it no longer allows: only a new order gets past either.
+    return NextResponse.json({ error: "Reload the page and order again." }, { status: 409 });
+  }
   const res = NextResponse.json({ sessionId: page.id, url: page.url }, { status: 200 });
   setOrderPass(res, orderId);
   return res;
