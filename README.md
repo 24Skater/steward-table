@@ -141,6 +141,20 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **The no-show sweep also cancels counter orders left half-placed**: still `DRAFT`
+  after an hour, with no card page and no money taken. Its first run cancels the old
+  ones, which gives their pickup times back.
+- **Staff see today's reports only.** Week and month are for administrators, owners
+  and viewers.
+- **Quick entry now charges the zone's delivery fee**, as the storefront does, on
+  orders saved offline too. Staff can take it off; volunteers cannot.
+- **Sale opening and closing times are on your church's clock**, not that of the
+  browser they are typed in. Times already saved keep their moment: check any sale
+  still to open or close. If you call the catalog or fundraiser API yourself, a time
+  without `Z` or an offset is read on your church's clock.
+- **Administrators are told, at most once a day, when Stripe refuses your key.**
+  Guests cannot pay by card until it is replaced in Settings.
+- **A church can send 30 staff invitations an hour.**
 - **Ways of paying you switched off are now refused**, not only hidden. With cash off,
   an order sent to the order API needs `paymentMethod` (`zelle`), or is refused.
 - **A card payment page now closes after 40 minutes**, and an unpaid card checkout
@@ -328,6 +342,9 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
   the order, so it can be sent again. Without them the order goes on saying refunded.
   Customers already emailed that they were refunded are not written to again, so tell
   them yourself if that refund failed.
+- **A refund made in pieces in Stripe's own dashboard** is kept here as one total. If
+  one piece fails, send that piece again in Stripe, not here: the app still counts it
+  as refunded.
 - **Old invitations.** Invitation emails sent before this version link to a page
   that does not exist. Revoke those invitations on the Team page and invite again.
 
@@ -346,7 +363,7 @@ There is then no account to sign in with. Create the first one with
 `pnpm db:seed` against the database, or bring the stack up once with
 `--profile demo`.
 
-**Local Node.** Requires Node 20+, pnpm, and a PostgreSQL 16 you provide:
+**Local Node.** Requires Node 22+, pnpm, and a PostgreSQL 16 you provide:
 
 ```bash
 pnpm install
