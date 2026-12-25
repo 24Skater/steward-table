@@ -365,7 +365,7 @@ whether the app works.
 | `AUTH_TRUST_HOST` | on CI | `true` | Required behind a proxy and on CI runners |
 | `TRUSTED_PROXY_HOPS` | behind two or more proxies | `1` | How many proxies add to `X-Forwarded-For`, so that message limits count the visitor and not a proxy. A CDN in front of Caddy is `2`, and also needs the CDN in Caddy's `trusted_proxies` |
 | `ENCRYPTION_KEY` | for Stripe | — | AES-256-GCM key for stored church API keys |
-| `GOOGLE_CLIENT_ID` / `_SECRET` | no | — | Google sign-in |
+| `GOOGLE_CLIENT_ID` / `_SECRET` | no | — | Google sign-in; callback `[NEXTAUTH_URL]/auth/callback/google`. Not offered with `PLATFORM_CHURCH_HOST` |
 | `RESEND_API_KEY` | no | — | Emailed sign-in links and receipts |
 | `R2_*` | no | — | S3-compatible image storage; the bundled gateway locally |
 | `TWILIO_*` | no | — | SMS order notifications |

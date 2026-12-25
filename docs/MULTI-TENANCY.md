@@ -155,10 +155,12 @@ Without `PLATFORM_CHURCH_HOST`, set `NEXTAUTH_URL`. In production, sign-in links
 are not emailed without it (or `AUTH_URL`), because they would follow the
 request's headers and a forged one could point them at another site.
 
-Register the sign-in callback of any provider for every host
-(`https://*.example.org/auth/callback/<provider>`, where the provider allows a
-wildcard). Google does not, so use email, password or an identity provider that
-does.
+Register your identity provider's sign-in callback for every host
+(`https://*.example.org/auth/callback/auth0`, where the provider allows a
+wildcard). Google allows none, so Google sign-in is not offered on these hosts,
+even with its credentials set. Someone who used it signs in with the emailed
+link instead, which needs `RESEND_API_KEY`, or with single sign-on under the
+same verified address.
 
 ## Optional: hosted entitlements
 
