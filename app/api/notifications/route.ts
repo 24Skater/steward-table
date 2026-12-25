@@ -2,8 +2,10 @@ import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
 import { STAFF_UP } from "@/lib/rbac/nav";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, Role } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
+
+const ADMINS: Role[] = ["ADMIN", "OWNER"];
 
 function getActiveMembership(memberships: SessionMembership[]): SessionMembership | undefined {
   return memberships.find((m) => m.status === "ACTIVE");
@@ -14,12 +16,12 @@ function visibleTo(
   userId: string,
   { churchId, roles }: SessionMembership,
 ): Prisma.NotificationWhereInput & { churchId: string } {
-  const mayRefund = roles.some((role) => STAFF_UP.includes(role));
-  return {
-    churchId,
-    OR: [{ userId }, { userId: null }],
-    ...(!mayRefund && { type: { not: "refund_failed" } }),
-  };
+  const hidden = [
+    ...(roles.some((role) => STAFF_UP.includes(role)) ? [] : ["refund_failed"]),
+    // Only they can change the key.
+    ...(roles.some((role) => ADMINS.includes(role)) ? [] : ["stripe_key_refused"]),
+  ];
+  return { churchId, OR: [{ userId }, { userId: null }], type: { notIn: hidden } };
 }
 
 export async function GET() {

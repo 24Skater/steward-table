@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { tellStripeKeyRefused } from "@/lib/notifications/stripe-key";
 import { orderInputError } from "@/lib/orders/check-input";
 import { createStorefrontOrder } from "@/lib/orders/create-storefront-order";
 import { quietQueue } from "@/lib/orders/effect-queue";
@@ -91,11 +92,8 @@ async function freeOrder(
 }
 
 /** With these Stripe has surely made no payment page for the order. */
-const MADE_NO_PAGE = new Set([
-  "StripeInvalidRequestError",
-  "StripeAuthenticationError",
-  "StripePermissionError",
-]);
+const KEY_REFUSED = new Set(["StripeAuthenticationError", "StripePermissionError"]);
+const MADE_NO_PAGE = new Set(["StripeInvalidRequestError", ...KEY_REFUSED]);
 
 /** Cancels a draft nobody can pay for, so that it does not hold its pickup time. */
 async function giveUp(orderId: string, churchId: string) {
@@ -130,6 +128,11 @@ async function pageRefused(err: Stripe.errors.StripeError, orderId: string, chur
     return answer("Your payment page is opening. Try again in a moment.");
   }
   if (MADE_NO_PAGE.has(type)) await giveUp(orderId, churchId);
+  if (KEY_REFUSED.has(type)) {
+    await tellStripeKeyRefused(churchId).catch((error) =>
+      console.error("[stripe-checkout] could not tell of the refused key", { churchId, error }),
+    );
+  }
   if (param === "customer_email") return answer("Check your email address and try again.", 400);
   // Stripe answers this key the same way for a day, and a late retry asks for an
   // expiry it no longer allows: only a new order gets past either.

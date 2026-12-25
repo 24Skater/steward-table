@@ -3,6 +3,7 @@ import { GET as timeSlots } from "@/app/api/storefront/[churchSlug]/time-slots/r
 import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
 import { POST as stripeWebhook } from "@/app/api/webhooks/stripe/route";
+import { tellStripeKeyRefused } from "@/lib/notifications/stripe-key";
 import { NextRequest } from "next/server";
 import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -333,6 +334,45 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
 
     expect((await saved()).status).toBe("DRAFT");
     log.mockRestore();
+  });
+
+  it("tells the church once a day that Stripe refuses its key, however many guests try", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { sent, churchId } = await oneAtNoon("key-refused");
+    const attempt = (name: keyof typeof Stripe.errors, key: string) => {
+      mocks.checkout.mockRejectedValueOnce(refusal(name));
+      // No pickup time: the connection error rightly leaves its draft holding the only place.
+      return checkout({ ...sent, scheduledFor: null, clientRequestId: key });
+    };
+    const told = () => raw.notification.findMany({ where: { churchId } });
+
+    await attempt("StripeInvalidRequestError", "k0");
+    await attempt("StripeConnectionError", "k1");
+    expect(await told()).toHaveLength(0);
+
+    await attempt("StripeAuthenticationError", "k5");
+    await attempt("StripePermissionError", "k6");
+    expect(await told()).toEqual([
+      expect.objectContaining({
+        type: "stripe_key_refused",
+        userId: null,
+        link: "/settings/payment",
+      }),
+    ]);
+
+    await raw.notification.updateMany({
+      where: { churchId },
+      data: { createdAt: new Date(Date.now() - 25 * 3_600_000) },
+    });
+    await attempt("StripeAuthenticationError", "k7");
+    expect(await told()).toHaveLength(2);
+    log.mockRestore();
+  });
+
+  it("tells it once when many guests are refused at the same moment", async () => {
+    const { churchId } = await oneAtNoon("key-at-once");
+    await Promise.all(Array.from({ length: 8 }, () => tellStripeKeyRefused(churchId)));
+    expect(await raw.notification.count({ where: { churchId } })).toBe(1);
   });
 
   it("does not hide an error that is not Stripe's", async () => {

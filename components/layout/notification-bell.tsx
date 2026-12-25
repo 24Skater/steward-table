@@ -39,7 +39,7 @@ export function NotificationIcon({ type }: { type: string }) {
       <AlertTriangle size={14} className="shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
     );
   }
-  if (type === "refund_failed") {
+  if (type === "refund_failed" || type === "stripe_key_refused") {
     return <AlertTriangle size={14} className="shrink-0 text-red-400 mt-0.5" aria-hidden="true" />;
   }
   // status_update and anything else
