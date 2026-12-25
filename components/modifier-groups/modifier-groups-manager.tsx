@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -284,20 +286,24 @@ function GroupRow({ group, onDeleted, onOptionAdded }: GroupRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [addOptionOpen, setAddOptionOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function handleDelete() {
     if (!confirm(`Delete "${group.name}"? This cannot be undone.`)) return;
     setDeleting(true);
-    try {
-      await fetch(`/api/modifier-groups/${group.id}`, { method: "DELETE" });
-      onDeleted(group.id);
-    } finally {
-      setDeleting(false);
-    }
+    setDeleteError(null);
+    const failed = await save(
+      `Could not delete "${group.name}".`,
+      fetch(`/api/modifier-groups/${group.id}`, { method: "DELETE" }),
+    );
+    setDeleteError(failed);
+    if (!failed) onDeleted(group.id);
+    setDeleting(false);
   }
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+      <SaveError message={deleteError} onDismiss={() => setDeleteError(null)} />
       {/* Header row */}
       <div className="flex items-center gap-3 px-4 py-3">
         <button

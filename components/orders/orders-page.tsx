@@ -1,7 +1,8 @@
 "use client";
-
 import type { DateRange } from "@/app/(dashboard)/orders/page";
 import { changeStatuses } from "@/components/orders/bulk-status";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import type { OrderStatus } from "@prisma/client";
 import { Download } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -159,63 +160,70 @@ function MobileOrderCard({ order, timeZone }: { order: OrderRowData; timeZone: s
   const [inFlight, setInFlight] = useState(false);
   const nextStep = getNextStep(order.status, order.fulfillment);
   const displayTime = order.scheduledFor ?? order.createdAt;
+  const [error, setError] = useState<string | null>(null);
 
   async function handleNextStep(e: React.MouseEvent) {
     e.stopPropagation();
     if (!nextStep || inFlight) return;
     setInFlight(true);
-    try {
-      await fetch(`/api/orders/${order.id}/status`, {
+    setError(null);
+    const failed = await save(
+      `Could not update order #${order.number}.`,
+      fetch(`/api/orders/${order.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStep.targetStatus }),
-      });
-      router.refresh();
-    } catch {
-      setInFlight(false);
-    }
+      }),
+    );
+    setError(failed);
+    if (!failed) router.refresh();
+    setInFlight(false);
   }
 
   return (
-    // biome-ignore lint/a11y/useSemanticElements: swapping the element would break the existing layout; ARIA role conveys the semantics
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => router.push(`/orders/${order.id}`)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") router.push(`/orders/${order.id}`);
-      }}
-      className="rounded-lg border border-slate-200 bg-white p-4 flex flex-col gap-2 cursor-pointer hover:border-slate-300 transition-colors"
-    >
-      <div className="flex items-center justify-between">
-        <span className="font-mono font-semibold text-slate-800 tabular-nums text-sm">
-          #{order.number}
-        </span>
-        <OrderStatusBadge status={order.status} />
+    <>
+      <SaveError message={error} onDismiss={() => setError(null)} />
+      {/* The message is a sibling, so that a click on it does not open the order. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: swapping the element would break the existing layout; ARIA role conveys the semantics */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => router.push(`/orders/${order.id}`)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") router.push(`/orders/${order.id}`);
+        }}
+        className="rounded-lg border border-slate-200 bg-white p-4 flex flex-col gap-2 cursor-pointer hover:border-slate-300 transition-colors"
+      >
+        <div className="flex items-center justify-between">
+          <span className="font-mono font-semibold text-slate-800 tabular-nums text-sm">
+            #{order.number}
+          </span>
+          <OrderStatusBadge status={order.status} />
+        </div>
+        <div className="text-sm text-slate-700">{order.customer.name}</div>
+        <div className="flex items-center gap-3 text-xs text-slate-400">
+          <span>{order._count.items} items</span>
+          <span>&middot;</span>
+          <span>{FULFILLMENT_LABELS[order.fulfillment]}</span>
+          <span>&middot;</span>
+          <span className="tabular-nums font-medium text-slate-600">
+            ${(order.total / 100).toFixed(2)}
+          </span>
+          <span>&middot;</span>
+          <span className="tabular-nums">{formatOrderTime(displayTime, timeZone)}</span>
+        </div>
+        {nextStep && !inFlight && (
+          <button
+            type="button"
+            onClick={handleNextStep}
+            className="mt-1 w-full rounded-md border border-slate-200 bg-white py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            {nextStep.label}
+          </button>
+        )}
+        {inFlight && <p className="mt-1 text-center text-xs text-slate-400">Updating…</p>}
       </div>
-      <div className="text-sm text-slate-700">{order.customer.name}</div>
-      <div className="flex items-center gap-3 text-xs text-slate-400">
-        <span>{order._count.items} items</span>
-        <span>&middot;</span>
-        <span>{FULFILLMENT_LABELS[order.fulfillment]}</span>
-        <span>&middot;</span>
-        <span className="tabular-nums font-medium text-slate-600">
-          ${(order.total / 100).toFixed(2)}
-        </span>
-        <span>&middot;</span>
-        <span className="tabular-nums">{formatOrderTime(displayTime, timeZone)}</span>
-      </div>
-      {nextStep && !inFlight && (
-        <button
-          type="button"
-          onClick={handleNextStep}
-          className="mt-1 w-full rounded-md border border-slate-200 bg-white py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
-        >
-          {nextStep.label}
-        </button>
-      )}
-      {inFlight && <p className="mt-1 text-center text-xs text-slate-400">Updating…</p>}
-    </div>
+    </>
   );
 }
 
