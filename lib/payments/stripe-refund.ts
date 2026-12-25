@@ -81,7 +81,8 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
       where: { id: payment.id, status: "CAPTURED" },
       data: { status: "REFUNDED" },
     });
-    if (count === 0) return false;
+    // Another refund failing meanwhile moves the payment on; this one still went out.
+    if (count === 0 && !refund) return false;
     const amount = refund?.amount ?? unrecorded;
     if (amount <= 0) return true;
     await tx.refund.create({

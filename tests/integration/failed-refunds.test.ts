@@ -224,9 +224,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
   });
 
   const amounts = async (orderId: string) =>
-    (await raw.refund.findMany({ where: { orderId }, orderBy: { createdAt: "asc" } })).map(
-      (r) => [r.status, r.amount],
-    );
+    (await raw.refund.findMany({ where: { orderId }, orderBy: { createdAt: "asc" } })).map((r) => [
+      r.status,
+      r.amount,
+    ]);
 
   it("still refunds a canceled order when a dashboard refund of it failed", async () => {
     const { orderId, intent } = await paid("CANCELED", "CAPTURED");
@@ -242,11 +243,59 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
     ]);
   });
 
+  it("records the automatic refund when an earlier one fails while it is being sent", async () => {
+    const earlier = `re_${run}_earlier`;
+    const { orderId, intent } = await paid("CANCELED", "CAPTURED", [
+      { amount: 200, externalId: earlier },
+    ]);
+    mocks.create.mockImplementation(async () => {
+      await failed(intent, earlier, { amount: 200 });
+      return { id: `re_${run}_rest`, status: "succeeded", amount: 800 };
+    });
+    vi.mocked(sendOrderNotification).mockClear();
+
+    await refundCapturedPayment(orderId);
+
+    expect(await state(orderId)).toMatchObject({ payment: "PARTIALLY_REFUNDED" });
+    expect(await amounts(orderId)).toEqual([
+      ["FAILED", 200],
+      ["COMPLETED", 800],
+    ]);
+    expect(sendOrderNotification).toHaveBeenCalledWith(orderId, "PAYMENT_REFUNDED");
+  });
+
   it("writes the automatic refund down once when two copies of it run together", async () => {
     const { orderId } = await paid("COMPLETED", "CAPTURED");
     mocks.create.mockResolvedValue({ id: `re_${run}_twice`, status: "succeeded", amount: 1000 });
     await Promise.all([refundCapturedPayment(orderId), refundCapturedPayment(orderId)]);
     expect((await state(orderId)).refunds).toEqual(["COMPLETED"]);
+  });
+
+  // Each thing a row must be for a failure without our id or Stripe's to be taken as its.
+  it.each([
+    ["is of another amount", { amount: 300 }],
+    ["names another of Stripe's refunds", { externalId: `re_${run}_other` }],
+    ["is not confirmed", { status: "PENDING" as const }],
+    ["belongs to no card payment", { paymentId: null }],
+  ])("leaves a row that %s", async (_what, row) => {
+    const { orderId, intent } = await paid("COMPLETED", "REFUNDED");
+    const payment = await raw.payment.findFirstOrThrow({ where: { orderId } });
+    const kept = await raw.refund.create({
+      data: {
+        orderId,
+        paymentId: payment.id,
+        amount: 200,
+        reason: "test",
+        status: "COMPLETED",
+        ...row,
+      },
+    });
+
+    await failed(intent, `re_${run}_stray_${++count}`, { amount: 200 });
+
+    const after = await raw.refund.findUniqueOrThrow({ where: { id: kept.id } });
+    expect(after.status).toBe(kept.status);
+    expect((await state(orderId)).refunds).toHaveLength(2);
   });
 
   it("is not recorded as done when the automatic refund comes back failed", async () => {
