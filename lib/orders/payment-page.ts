@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { PAYMENT_PAGE_MINUTES } from "@/lib/orders/pickup-time";
 import { addressFor } from "@/lib/platform/church-host";
 import type Stripe from "stripe";
 
@@ -14,6 +15,7 @@ async function orderToPay(orderId: string, churchId: string) {
     where: { id: orderId, churchId },
     select: {
       currency: true,
+      createdAt: true,
       subtotal: true,
       tip: true,
       total: true,
@@ -53,6 +55,8 @@ export async function openPaymentPage(
     {
       mode: "payment",
       payment_method_types: ["card"],
+      // From the order's own time, so that a repeated request asks for the same page.
+      expires_at: Math.floor(order.createdAt.getTime() / 1000) + PAYMENT_PAGE_MINUTES * 60,
       line_items: lineItems,
       metadata: { orderId, churchId },
       ...(email?.trim() ? { customer_email: email.trim() } : {}),

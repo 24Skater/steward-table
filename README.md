@@ -143,6 +143,9 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 - **Ways of paying you switched off are now refused**, not only hidden. With cash off,
   an order sent to the order API needs `paymentMethod` (`zelle`), or is refused.
+- **A card payment page now closes after 40 minutes**, and an unpaid card checkout
+  stops holding its pickup time soon after. A checkout started before upgrading can
+  still be paid for a day, so its time may by then have been given to another guest.
 - **Stock counts now move.** Earlier versions never took stock off when an order was
   placed. Now they do, and a canceled or refunded order gives back what it took.
   Orders placed before upgrading took nothing and give nothing back, so **count your

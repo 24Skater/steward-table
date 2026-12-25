@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { pickupSettings, slotTimes } from "@/lib/orders/pickup-time";
+import { holdingAPlace, pickupSettings, slotTimes } from "@/lib/orders/pickup-time";
 import { addDays, churchDay, zoneOrUndefined } from "@/lib/time/church-time";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -61,7 +61,7 @@ export async function GET(
       where: {
         churchId: church.id,
         scheduledFor: { gte: offered[0]?.time, lte: last.time },
-        status: { notIn: ["CANCELED", "REFUNDED"] },
+        ...holdingAPlace(),
       },
       select: { scheduledFor: true },
     });

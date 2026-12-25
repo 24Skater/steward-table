@@ -1,9 +1,11 @@
 import { POST as staffOrder } from "@/app/api/orders/route";
+import { GET as timeSlots } from "@/app/api/storefront/[churchSlug]/time-slots/route";
 import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/route";
 import { POST as stripeWebhook } from "@/app/api/webhooks/stripe/route";
+import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Church, cleanUp, makeChurch, post, raw } from "./two-churches";
+import { type Church, cleanUp, makeChurch, params, post, raw } from "./two-churches";
 
 const mocks = vi.hoisted(() => ({ session: null as unknown, checkout: vi.fn(), event: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: async () => mocks.session }));
@@ -158,6 +160,46 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(ended.status).toBe(409);
     expect((await ended.json()).error).toContain("Reload");
     expect(mocks.checkout).not.toHaveBeenCalled();
+  });
+
+  it("gives the pickup place back once an unpaid payment page has expired", async () => {
+    const slots = await makeChurch();
+    await raw.churchSettings.update({
+      where: { churchId: slots.churchId },
+      data: { brandTokens: { maxOrdersPerSlot: 1 } },
+    });
+    const items = [line({ itemId: slots.itemId, catalogId: slots.catalogId })];
+    const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const sent = cart({ churchSlug: slots.slug, items, scheduledFor: `${day}T12:00:00` });
+    const noonFree = async () => {
+      const url = new NextRequest(`http://localhost:3000/x?date=${day}`);
+      const { slots: listed } = await (
+        await timeSlots(url, params({ churchSlug: slots.slug }))
+      ).json();
+      return listed.find((s: { value: string }) => s.value.endsWith("12:00:00")).available;
+    };
+    const { churchId } = slots;
+    const age = (minutes: number) =>
+      raw.order.updateMany({
+        where: { churchId },
+        data: { createdAt: new Date(Date.now() - minutes * 60_000) },
+      });
+
+    expect((await checkout(sent)).status).toBe(200);
+    const order = await raw.order.findFirstOrThrow({ where: { churchId } });
+    const [{ expires_at }] = mocks.checkout.mock.calls.at(-1) ?? [];
+    expect(expires_at).toBe(Math.floor(order.createdAt.getTime() / 1000) + 40 * 60);
+
+    await age(30);
+    expect(await noonFree()).toBe(false);
+    expect((await checkout(sent)).status).toBe(422);
+    await age(46);
+    expect(await noonFree()).toBe(true);
+    // A payment that settled but whose order is stuck in DRAFT keeps its place.
+    await raw.payment.updateMany({ where: { orderId: order.id }, data: { status: "CAPTURED" } });
+    expect(await noonFree()).toBe(false);
+    await raw.payment.updateMany({ where: { orderId: order.id }, data: { status: "PENDING" } });
+    expect((await checkout(sent)).status).toBe(200);
   });
 
   it.each(["PICKUP", "DINE_IN"])("charges no delivery fee for %s", async (fulfillment) => {
