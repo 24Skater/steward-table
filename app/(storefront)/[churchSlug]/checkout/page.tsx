@@ -357,6 +357,7 @@ export default function CheckoutPage() {
   const deliveryFee = fulfillment === "DELIVERY" && matchedZone ? matchedZone.feeCents : 0;
   const tipCents = selectedTipPct !== null ? Math.round((total * selectedTipPct) / 100) : 0;
   const orderTotal = total + deliveryFee + tipCents;
+  const paysOnline = paymentMethod === "pay_online" && orderTotal > 0;
 
   const cartPayload = {
     churchSlug,
@@ -835,10 +836,10 @@ export default function CheckoutPage() {
           size="lg"
         >
           {submitting
-            ? paymentMethod === "pay_online"
+            ? paysOnline
               ? "Redirecting to payment..."
               : "Placing order..."
-            : paymentMethod === "pay_online"
+            : paysOnline
               ? `Pay ${formatCents(orderTotal)} online`
               : `Place order — ${formatCents(orderTotal)}`}
         </Button>

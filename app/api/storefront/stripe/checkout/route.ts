@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
+import { createStorefrontOrder } from "@/lib/orders/create-storefront-order";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { orderContact } from "@/lib/orders/order-contact";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
@@ -50,6 +51,30 @@ interface CheckoutRequestBody {
   expectedTotal?: number;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
+}
+
+async function freeOrder(
+  req: NextRequest,
+  church: { id: string; currency: string },
+  body: CheckoutRequestBody,
+) {
+  const result = await createStorefrontOrder({
+    ...body,
+    churchId: church.id,
+    currency: church.currency,
+    fulfillment: body.fulfillment ?? "PICKUP",
+    channel: "ONLINE",
+    headers: req.headers,
+  });
+  if (!result.ok) {
+    const { ok, status, ...why } = result;
+    return NextResponse.json(why, { status });
+  }
+  const base = addressFor(body.churchSlug, process.env.NEXTAUTH_URL ?? "");
+  const url = `${base}/${body.churchSlug}/checkout/success?orderId=${result.orderId}`;
+  const res = NextResponse.json({ url }, { status: 200 });
+  setOrderPass(res, result.orderId);
+  return res;
 }
 
 export async function POST(req: NextRequest) {
@@ -131,6 +156,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(why, { status });
   }
   const { lines, zone, deliveryFee: deliveryFeeCents, tip: tipAmount } = checked;
+  // Stripe takes no payment of nothing: a free order is placed like any other.
+  if (body.expectedTotal === 0) return freeOrder(req, church, body);
 
   // Find or create guest customer
   const phoneNormalized = phone?.replace(/\D/g, "") || null;

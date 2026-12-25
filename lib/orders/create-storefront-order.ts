@@ -252,7 +252,9 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
 /** Guests are held to the menu's rules; staff and volunteers sell as they always have. */
 async function checkedLines(params: CreateOrderParams) {
   if (params.channel === "ONLINE") {
-    if (!takesAtCounter(params.paymentMethod, await churchPayments(params.churchId))) {
+    // Nothing due needs no way of paying; the price check below holds the total to it.
+    const due = params.expectedTotal !== 0;
+    if (due && !takesAtCounter(params.paymentMethod, await churchPayments(params.churchId))) {
       const error = "That way of paying is not offered. Reload the page and choose another.";
       return { ok: false as const, status: 422, error };
     }

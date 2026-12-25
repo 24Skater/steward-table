@@ -96,6 +96,29 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(order.payments[0]?.amount).toBe(charged);
   });
 
+  it("places a free order without going to Stripe, cash or no cash", async () => {
+    const free = await makeChurch();
+    await raw.item.update({ where: { id: free.itemId }, data: { defaultPrice: 0 } });
+    await raw.churchSettings.update({
+      where: { churchId: free.churchId },
+      data: { acceptCash: false },
+    });
+    const items = [line({ itemId: free.itemId, catalogId: free.catalogId, basePrice: 0 })];
+
+    const res = await checkout(cart({ churchSlug: free.slug, items, expectedTotal: 0 }));
+
+    expect(res.status).toBe(200);
+    expect(mocks.checkout).not.toHaveBeenCalled();
+    const order = await raw.order.findFirstOrThrow({
+      where: { churchId: free.churchId },
+      include: { payments: true },
+    });
+    expect(order.status).toBe("SUBMITTED");
+    expect(order.payments[0]).toMatchObject({ method: "PAY_ON_PICKUP", amount: 0 });
+    expect((await res.json()).url).toContain(`/${free.slug}/checkout/success?orderId=${order.id}`);
+    expect(res.headers.get("set-cookie")).toContain(order.id);
+  });
+
   it.each(["PICKUP", "DINE_IN"])("charges no delivery fee for %s", async (fulfillment) => {
     const { orderId, charged } = await placed({ fulfillment, zoneId: church.zoneId });
 
