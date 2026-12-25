@@ -4,6 +4,7 @@ import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { mayMessageGuest } from "@/lib/notifications/guest-limits";
 import { churchPayments } from "@/lib/orders/church-payments";
 import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
+import { findOrCreateCustomer } from "@/lib/orders/find-or-create-customer";
 import { orderContact } from "@/lib/orders/order-contact";
 import { takesAtCounter } from "@/lib/orders/payment-methods";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
@@ -286,73 +287,4 @@ async function zoneAtCounter(params: CreateOrderParams) {
   const code = params.deliveryAddress?.postalCode ?? "";
   const serving = zones.filter((z) => serves(z, code));
   return serving.find((z) => z.id === params.zoneId) ?? serving[0] ?? null;
-}
-
-/**
- * Guest customer find-or-create with dedup:
- * phone-normalized first, then email, then anonymous. A match is used as it is:
- * see order-contact.ts.
- */
-async function findOrCreateCustomer(
-  churchId: string,
-  params: Pick<CreateOrderParams, "customerName" | "phone" | "email" | "smsOptIn">,
-): Promise<string> {
-  const phoneNormalized = params.phone?.replace(/\D/g, "") || null;
-  const emailNormalized = params.email?.trim().toLowerCase() || null;
-
-  if (phoneNormalized) {
-    const existing = await db.customer.findFirst({
-      where: { churchId, phoneNormalized },
-      select: { id: true },
-    });
-
-    if (existing) return existing.id;
-
-    const created = await db.customer.create({
-      data: {
-        churchId,
-        name: params.customerName.trim(),
-        phone: params.phone ?? null,
-        phoneNormalized,
-        email: params.email?.trim() ?? null,
-        emailNormalized,
-        smsOptIn: params.smsOptIn ?? false,
-      },
-      select: { id: true },
-    });
-    return created.id;
-  }
-
-  if (emailNormalized) {
-    // No phone but email — try dedup by email
-    const existing = await db.customer.findFirst({
-      where: { churchId, emailNormalized },
-      select: { id: true },
-    });
-
-    if (existing) {
-      return existing.id;
-    }
-
-    const created = await db.customer.create({
-      data: {
-        churchId,
-        name: params.customerName.trim(),
-        email: params.email?.trim(),
-        emailNormalized,
-      },
-      select: { id: true },
-    });
-    return created.id;
-  }
-
-  // No phone, no email — create anonymous guest customer
-  const created = await db.customer.create({
-    data: {
-      churchId,
-      name: params.customerName.trim(),
-    },
-    select: { id: true },
-  });
-  return created.id;
 }

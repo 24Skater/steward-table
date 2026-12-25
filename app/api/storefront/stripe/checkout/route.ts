@@ -3,6 +3,7 @@ import { tellStripeKeyRefused } from "@/lib/notifications/stripe-key";
 import { orderInputError } from "@/lib/orders/check-input";
 import { createStorefrontOrder } from "@/lib/orders/create-storefront-order";
 import { quietQueue } from "@/lib/orders/effect-queue";
+import { findOrCreateCustomer } from "@/lib/orders/find-or-create-customer";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { orderContact } from "@/lib/orders/order-contact";
 import { openPaymentPage } from "@/lib/orders/payment-page";
@@ -270,64 +271,7 @@ export async function POST(req: NextRequest) {
   // Stripe takes no payment of nothing: a free order is placed like any other.
   if (body.expectedTotal === 0) return freeOrder(req, church, body);
 
-  // Find or create guest customer
-  const phoneNormalized = phone?.replace(/\D/g, "") || null;
-  const emailNormalized = email?.trim().toLowerCase() || null;
-  let customerId: string;
-
-  if (phoneNormalized) {
-    const existing = await db.customer.findFirst({
-      where: { churchId: church.id as string, phoneNormalized },
-      select: { id: true },
-    });
-
-    if (existing) {
-      customerId = existing.id;
-    } else {
-      const created = await db.customer.create({
-        data: {
-          churchId: church.id as string,
-          name: customerName.trim(),
-          phone: phone ?? null,
-          phoneNormalized,
-          email: email?.trim() ?? null,
-          emailNormalized,
-          smsOptIn: smsOptIn ?? false,
-        },
-        select: { id: true },
-      });
-      customerId = created.id;
-    }
-  } else if (emailNormalized) {
-    const existing = await db.customer.findFirst({
-      where: { churchId: church.id as string, emailNormalized },
-      select: { id: true },
-    });
-
-    if (existing) {
-      customerId = existing.id;
-    } else {
-      const created = await db.customer.create({
-        data: {
-          churchId: church.id as string,
-          name: customerName.trim(),
-          email: email?.trim(),
-          emailNormalized,
-        },
-        select: { id: true },
-      });
-      customerId = created.id;
-    }
-  } else {
-    const created = await db.customer.create({
-      data: {
-        churchId: church.id as string,
-        name: customerName.trim(),
-      },
-      select: { id: true },
-    });
-    customerId = created.id;
-  }
+  const customerId = await findOrCreateCustomer(church.id as string, body);
 
   // Get next order number atomically
   const counter = await db.orderCounter.upsert({
@@ -340,7 +284,7 @@ export async function POST(req: NextRequest) {
   const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
   const orderTotal = subtotal + deliveryFeeCents + tipAmount;
 
-  const contact = orderContact({ customerName, email, smsOptIn });
+  const contact = orderContact({ customerName, email, phone, smsOptIn });
 
   // Create a DRAFT order so we have an orderId before redirecting to Stripe
   const scheduledAt = scheduledFor

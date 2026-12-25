@@ -97,6 +97,7 @@ export default async function DeliveriesPage() {
       },
       select: {
         recipientName: true,
+        phone: true,
         line1: true,
         line2: true,
         city: true,
@@ -145,6 +146,7 @@ export default async function DeliveriesPage() {
   ])) as [
     Array<{
       recipientName: string;
+      phone: string;
       line1: string;
       line2: string | null;
       city: string;
@@ -179,7 +181,7 @@ export default async function DeliveriesPage() {
     status: d.order.status,
     fulfillment: d.order.fulfillment,
     scheduledFor: d.order.scheduledFor,
-    customer: d.order.customer,
+    customer: { ...d.order.customer, phone: d.phone || d.order.customer.phone },
     items: d.order.items,
     deliveryInfo: {
       recipientName: d.recipientName,

@@ -401,6 +401,7 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect((await orderRow(orderId)).payments[0]?.metadata).toEqual({
       contactName: "Ana",
       contactEmail: "ana@example.org",
+      contactPhone: "5550001111",
       smsOptIn: true,
       checkoutSessionId: "cs_test",
     });

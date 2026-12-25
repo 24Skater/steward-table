@@ -30,6 +30,7 @@ export default async function DriverOrderPage({ params }: DriverOrderPageProps) 
     },
     select: {
       recipientName: true,
+      phone: true,
       line1: true,
       line2: true,
       city: true,
@@ -112,7 +113,7 @@ export default async function DriverOrderPage({ params }: DriverOrderPageProps) 
         orderNumber={order.number}
         status={order.status as "READY" | "OUT_FOR_DELIVERY"}
         customerName={order.customer.name}
-        customerPhone={order.customer.phone}
+        customerPhone={(deliveryInfo.phone as string) || order.customer.phone}
         recipientName={info.recipientName}
         fullAddress={fullAddress}
         instructions={info.instructions}
