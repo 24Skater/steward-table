@@ -60,3 +60,24 @@ it("takes pay on pickup when the church offers no other way", async () => {
   await accept(false, false);
   expect((await order({ paymentMethod: "pay_on_pickup" })).status).toBe(201);
 });
+
+it("makes one order of a request sent twice, even at once for the last place", async () => {
+  await accept(true, false);
+  await raw.churchSettings.update({
+    where: { churchId: church.churchId },
+    data: { brandTokens: { maxOrdersPerSlot: 1 } },
+  });
+  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const sent = { paymentMethod: "cash", scheduledFor: `${day}T12:00:00`, clientRequestId: "g-1" };
+
+  const both = await Promise.all([order(sent), order(sent)]);
+  const all = [...both, await order(sent)];
+
+  expect(all.map((res) => res.status)).toEqual([201, 201, 201]);
+  const ids = await Promise.all(all.map(async (res) => (await res.json()).orderId));
+  expect(new Set(ids).size).toBe(1);
+  const { churchId } = church;
+  expect(await raw.order.count({ where: { churchId, clientRequestId: "g-1" } })).toBe(1);
+  // Someone else's request for that time is still refused.
+  expect((await order({ ...sent, clientRequestId: "g-2" })).status).toBe(422);
+});

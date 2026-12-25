@@ -3,7 +3,9 @@ import { orderInputError } from "@/lib/orders/check-input";
 import { createStorefrontOrder } from "@/lib/orders/create-storefront-order";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { orderContact } from "@/lib/orders/order-contact";
+import { openPaymentPage } from "@/lib/orders/payment-page";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
+import { isUniqueViolation, placedBefore } from "@/lib/orders/placed-before";
 import { checkShopperOrder } from "@/lib/orders/shopper-order";
 import { addressFor, onOwnHost } from "@/lib/platform/church-host";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
@@ -51,6 +53,7 @@ interface CheckoutRequestBody {
   expectedTotal?: number;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
+  clientRequestId?: string | null;
 }
 
 async function freeOrder(
@@ -70,11 +73,36 @@ async function freeOrder(
     const { ok, status, ...why } = result;
     return NextResponse.json(why, { status });
   }
-  const base = addressFor(body.churchSlug, process.env.NEXTAUTH_URL ?? "");
-  const url = `${base}/${body.churchSlug}/checkout/success?orderId=${result.orderId}`;
-  const res = NextResponse.json({ url }, { status: 200 });
-  setOrderPass(res, result.orderId);
+  return orderPlaced(result.orderId, body);
+}
+
+/** Sends the guest to pay, with the pass that lets this browser see the order. */
+async function payAt(stripe: Stripe, orderId: string, churchId: string, body: CheckoutRequestBody) {
+  const { churchSlug, email } = body;
+  const page = await openPaymentPage(stripe, { orderId, churchId, churchSlug, email });
+  const res = NextResponse.json({ sessionId: page.id, url: page.url }, { status: 200 });
+  setOrderPass(res, orderId);
   return res;
+}
+
+function orderPlaced(orderId: string, body: CheckoutRequestBody) {
+  const base = addressFor(body.churchSlug, process.env.NEXTAUTH_URL ?? "");
+  const url = `${base}/${body.churchSlug}/checkout/success?orderId=${orderId}`;
+  const res = NextResponse.json({ url }, { status: 200 });
+  setOrderPass(res, orderId);
+  return res;
+}
+
+/** The answer to a request that already saved its order, or null for a new one. */
+async function repeated(stripe: Stripe, churchId: string, body: CheckoutRequestBody) {
+  const order = await placedBefore(churchId, body.clientRequestId);
+  if (!order) return null;
+  if (order.status === "DRAFT") return payAt(stripe, order.id, churchId, body);
+  if (order.status !== "CANCELED") return orderPlaced(order.id, body);
+  return NextResponse.json(
+    { error: "That checkout has ended. Reload the page and order again." },
+    { status: 409 },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -133,6 +161,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const earlier = await repeated(stripe, church.id as string, body);
+  if (earlier) return earlier;
+
   // Validate catalog belongs to church
   const firstCatalogId = items[0]?.catalogId;
   if (!firstCatalogId) {
@@ -152,6 +183,9 @@ export async function POST(req: NextRequest) {
     { ...body, fulfillment: fulfillmentType },
   );
   if (!checked.ok) {
+    // A copy sent at the same moment may have taken the last pickup place.
+    const twin = await repeated(stripe, church.id as string, body);
+    if (twin) return twin;
     const { ok, status, ...why } = checked;
     return NextResponse.json(why, { status });
   }
@@ -252,6 +286,7 @@ export async function POST(req: NextRequest) {
         total: orderTotal,
         notes: notes ?? null,
         scheduledFor: scheduledAt,
+        clientRequestId: body.clientRequestId || null,
         receiptLanguageVersion: 1,
         items: {
           create: lines.map(({ modifiers, total, ...line }) => ({
@@ -274,8 +309,15 @@ export async function POST(req: NextRequest) {
       },
       select: { id: true, number: true },
     });
-  const order = await createInSlot(church.id as string, fulfillmentType, scheduledAt, save);
+  let order: { id: string; number: number } | null = null;
+  try {
+    order = await createInSlot(church.id as string, fulfillmentType, scheduledAt, save);
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+  }
   if (!order) {
+    const twin = await repeated(stripe, church.id as string, body);
+    if (twin) return twin;
     const { ok, status, ...why } = SLOT_FILLED;
     return NextResponse.json(why, { status });
   }
@@ -297,60 +339,5 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const orderId = order.id;
-  const baseUrl = addressFor(churchSlug, process.env.NEXTAUTH_URL ?? "");
-
-  // Build Stripe line items
-  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = lines.map((line) => ({
-    price_data: {
-      currency: (church.currency as string).toLowerCase(),
-      product_data: { name: line.itemName },
-      unit_amount: line.unitPrice,
-    },
-    quantity: line.quantity,
-  }));
-
-  // Add delivery fee as a separate line item if applicable
-  if (deliveryFeeCents > 0) {
-    lineItems.push({
-      price_data: {
-        currency: (church.currency as string).toLowerCase(),
-        product_data: { name: "Delivery fee" },
-        unit_amount: deliveryFeeCents,
-      },
-      quantity: 1,
-    });
-  }
-
-  // Add tip as a separate line item if applicable
-  if (tipAmount > 0) {
-    lineItems.push({
-      price_data: {
-        currency: (church.currency as string).toLowerCase(),
-        product_data: { name: "Tip" },
-        unit_amount: tipAmount,
-      },
-      quantity: 1,
-    });
-  }
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "payment",
-    payment_method_types: ["card"],
-    line_items: lineItems,
-    metadata: { orderId, churchId: church.id as string },
-    ...(emailNormalized ? { customer_email: email?.trim() } : {}),
-    success_url: `${baseUrl}/${churchSlug}/checkout/success?session_id={CHECKOUT_SESSION_ID}&orderId=${orderId}`,
-    cancel_url: `${baseUrl}/${churchSlug}/checkout/cancel?orderId=${orderId}`,
-  });
-
-  // Kept so that canceling the order can close this payment page.
-  await db.payment.updateMany({
-    where: { orderId },
-    data: { metadata: { ...contact, checkoutSessionId: session.id } },
-  });
-
-  const res = NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });
-  setOrderPass(res, orderId);
-  return res;
+  return payAt(stripe, order.id, church.id as string, body);
 }

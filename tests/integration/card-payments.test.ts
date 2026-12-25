@@ -119,6 +119,47 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(res.headers.get("set-cookie")).toContain(order.id);
   });
 
+  it("makes one order and one payment page of a checkout sent twice, even at once", async () => {
+    const slots = await makeChurch();
+    await raw.churchSettings.update({
+      where: { churchId: slots.churchId },
+      data: { brandTokens: { maxOrdersPerSlot: 1 } },
+    });
+    const items = [line({ itemId: slots.itemId, catalogId: slots.catalogId })];
+    const scheduledFor = `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}T12:00:00`;
+    const sent = cart({ churchSlug: slots.slug, items, scheduledFor, clientRequestId: "key-1" });
+
+    const both = await Promise.all([checkout(sent), checkout(sent)]);
+    const again = await checkout(sent);
+
+    expect([...both, again].map((res) => res.status)).toEqual([200, 200, 200]);
+    expect(await raw.order.count({ where: { churchId: slots.churchId } })).toBe(1);
+    // Stripe hands the same page back for the same key and the same request.
+    const [first, ...rest] = mocks.checkout.mock.calls;
+    expect(rest).toEqual([first, first]);
+    expect(first?.[1]).toEqual({ idempotencyKey: expect.stringContaining("checkout-") });
+  });
+
+  it("sends a repeat of a paid checkout to the order, and of an ended one back", async () => {
+    const sent = cart({ clientRequestId: "key-paid" });
+    await checkout(sent);
+    const order = await raw.order.findFirstOrThrow({
+      where: { churchId: church.churchId, clientRequestId: "key-paid" },
+    });
+    await raw.order.update({ where: { id: order.id }, data: { status: "CONFIRMED" } });
+    mocks.checkout.mockClear();
+
+    const paid = await checkout(sent);
+    expect((await paid.json()).url).toContain(`/checkout/success?orderId=${order.id}`);
+    expect(paid.headers.get("set-cookie")).toContain(order.id);
+
+    await raw.order.update({ where: { id: order.id }, data: { status: "CANCELED" } });
+    const ended = await checkout(sent);
+    expect(ended.status).toBe(409);
+    expect((await ended.json()).error).toContain("Reload");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+  });
+
   it.each(["PICKUP", "DINE_IN"])("charges no delivery fee for %s", async (fulfillment) => {
     const { orderId, charged } = await placed({ fulfillment, zoneId: church.zoneId });
 

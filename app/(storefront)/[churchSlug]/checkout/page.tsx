@@ -71,6 +71,8 @@ export default function CheckoutPage() {
   const [deliveryEnabled, setDeliveryEnabled] = useState(false);
   const [dineInEnabled, setDineInEnabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // One id for one order as sent, so that sending it again cannot make a second.
+  const attempt = useRef({ sent: "", id: "" });
   const [error, setError] = useState<string | null>(null);
   const [smsOptIn, setSmsOptIn] = useState(false);
   const [churchName, setChurchName] = useState<string>("");
@@ -299,12 +301,16 @@ export default function CheckoutPage() {
 
     setSubmitting(true);
 
+    const sent = JSON.stringify(cartPayload);
+    if (attempt.current.sent !== sent) attempt.current = { sent, id: crypto.randomUUID() };
+    const request = JSON.stringify({ ...cartPayload, clientRequestId: attempt.current.id });
+
     if (paymentMethod === "pay_online") {
       try {
         const res = await fetch("/api/storefront/stripe/checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(cartPayload),
+          body: request,
         });
 
         if (!res.ok) {
@@ -335,7 +341,7 @@ export default function CheckoutPage() {
       const res = await fetch("/api/storefront/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(cartPayload),
+        body: request,
       });
 
       if (!res.ok) {

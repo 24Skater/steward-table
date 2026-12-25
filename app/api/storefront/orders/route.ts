@@ -24,6 +24,7 @@ interface OrderRequestBody {
   zoneId?: string | null;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
+  clientRequestId?: string | null;
 }
 
 export async function POST(req: NextRequest) {
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
     zoneId,
     deliveryAddress,
     items,
+    clientRequestId,
   } = body;
 
   if (!churchSlug || !customerName?.trim() || !items?.length) {
@@ -92,6 +94,7 @@ export async function POST(req: NextRequest) {
     deliveryAddress,
     items,
     channel: "ONLINE",
+    clientRequestId,
     headers: req.headers,
   });
 

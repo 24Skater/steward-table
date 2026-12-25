@@ -6,6 +6,7 @@ import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
 import { orderContact } from "@/lib/orders/order-contact";
 import { takesAtCounter } from "@/lib/orders/payment-methods";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
+import { isUniqueViolation, placedBefore } from "@/lib/orders/placed-before";
 import { priceLines } from "@/lib/orders/price-lines";
 import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
@@ -68,16 +69,16 @@ export type CreateOrderResult =
   | Refusal;
 
 export async function createStorefrontOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
-  // 1. Idempotency pre-check
-  if (params.clientRequestId) {
-    const existing = await db.order.findFirst({
-      where: { churchId: params.churchId, clientRequestId: params.clientRequestId },
-      select: { id: true, number: true },
-    });
-    if (existing) {
-      return { ok: true, orderId: existing.id, orderNumber: existing.number, deduplicated: true };
-    }
-  }
+  // 1. Idempotency: a repeat gets the first copy's order, before and after any refusal
+  // that the first copy itself may have caused (the last pickup place).
+  const repeat = async (): Promise<CreateOrderResult | null> => {
+    const earlier = await placedBefore(params.churchId, params.clientRequestId);
+    return (
+      earlier && { ok: true, orderId: earlier.id, orderNumber: earlier.number, deduplicated: true }
+    );
+  };
+  const earlier = await repeat();
+  if (earlier) return earlier;
 
   // 2. Catalog validation
   const firstCatalogId = params.items[0]?.catalogId;
@@ -114,7 +115,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   }
 
   const checked = await checkedLines(params);
-  if (!checked.ok) return checked;
+  if (!checked.ok) return (await repeat()) ?? checked;
   const { lines, zone } = checked;
 
   // 4. Customer find-or-create (verbatim from storefront route)
@@ -196,25 +197,12 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         ? await createInSlot(params.churchId, params.fulfillment, scheduledFor, save)
         : await save(db);
   } catch (err) {
-    // 8. Unique-violation race on clientRequestId — re-fetch the winner.
-    // Only handle P2002 (unique constraint violation); any other error must propagate.
-    // Check both the Prisma error code and the message-based idiom used elsewhere in
-    // this repo (app/(dashboard)/kitchens/actions.ts) since $extends can rewrap errors.
-    const isUniqueViolation =
-      (err as { code?: string })?.code === "P2002" ||
-      (err instanceof Error && err.message.includes("P2002"));
-    if (params.clientRequestId && isUniqueViolation) {
-      const dedup = await db.order.findFirst({
-        where: { churchId: params.churchId, clientRequestId: params.clientRequestId },
-        select: { id: true, number: true },
-      });
-      if (dedup) {
-        return { ok: true, orderId: dedup.id, orderNumber: dedup.number, deduplicated: true };
-      }
-    }
+    // 8. Two copies at once: the unique clientRequestId lets one in.
+    const winner = isUniqueViolation(err) ? await repeat() : null;
+    if (winner) return winner;
     throw err;
   }
-  if (!order) return SLOT_FILLED;
+  if (!order) return (await repeat()) ?? SLOT_FILLED;
 
   // 9. Create DeliveryInfo for delivery orders
   if (params.fulfillment === "DELIVERY" && params.deliveryAddress) {
