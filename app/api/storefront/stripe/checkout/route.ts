@@ -106,10 +106,18 @@ function orderPlaced(orderId: string, body: CheckoutRequestBody) {
 }
 
 /** The answer to a request that already saved its order, or null for a new one. */
-async function repeated(stripe: Stripe, churchId: string, body: CheckoutRequestBody) {
-  const order = await placedBefore(churchId, body.clientRequestId);
+async function repeated(
+  req: NextRequest,
+  stripe: Stripe,
+  church: { id: string; currency: string },
+  body: CheckoutRequestBody,
+) {
+  const order = await placedBefore(church.id, body.clientRequestId);
   if (!order) return null;
-  if (order.status === "DRAFT") return payAt(stripe, order.id, churchId, body);
+  if (order.status === "DRAFT") {
+    // Not a card order: a free one, left half-placed, which this finishes.
+    return order.byCard ? payAt(stripe, order.id, church.id, body) : freeOrder(req, church, body);
+  }
   if (order.status !== "CANCELED") return orderPlaced(order.id, body);
   return NextResponse.json(
     { error: "That checkout has ended. Reload the page and order again." },
@@ -173,7 +181,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const earlier = await repeated(stripe, church.id as string, body);
+  const earlier = await repeated(req, stripe, church, body);
   if (earlier) return earlier;
 
   // Validate catalog belongs to church
@@ -196,7 +204,7 @@ export async function POST(req: NextRequest) {
   );
   if (!checked.ok) {
     // A copy sent at the same moment may have taken the last pickup place.
-    const twin = await repeated(stripe, church.id as string, body);
+    const twin = await repeated(req, stripe, church, body);
     if (twin) return twin;
     const { ok, status, ...why } = checked;
     return NextResponse.json(why, { status });
@@ -300,6 +308,22 @@ export async function POST(req: NextRequest) {
         scheduledFor: scheduledAt,
         clientRequestId: body.clientRequestId || null,
         receiptLanguageVersion: 1,
+        // In the same write as the order, so that neither is ever saved without the other.
+        ...(fulfillmentType === "DELIVERY" &&
+          deliveryAddress && {
+            deliveryInfo: {
+              create: {
+                zoneId: zone?.id ?? null,
+                recipientName: customerName.trim(),
+                phone: phone ?? "",
+                line1: deliveryAddress.line1,
+                city: deliveryAddress.city,
+                region: deliveryAddress.region,
+                postalCode: deliveryAddress.postalCode,
+                country: deliveryAddress.country,
+              },
+            },
+          }),
         items: {
           create: lines.map(({ modifiers, total, ...line }) => ({
             ...line,
@@ -328,27 +352,10 @@ export async function POST(req: NextRequest) {
     if (!isUniqueViolation(err)) throw err;
   }
   if (!order) {
-    const twin = await repeated(stripe, church.id as string, body);
+    const twin = await repeated(req, stripe, church, body);
     if (twin) return twin;
     const { ok, status, ...why } = SLOT_FILLED;
     return NextResponse.json(why, { status });
-  }
-
-  // Create DeliveryInfo for delivery orders
-  if (fulfillmentType === "DELIVERY" && deliveryAddress) {
-    await db.deliveryInfo.create({
-      data: {
-        orderId: order.id,
-        zoneId: zone?.id ?? null,
-        recipientName: customerName.trim(),
-        phone: phone ?? "",
-        line1: deliveryAddress.line1,
-        city: deliveryAddress.city,
-        region: deliveryAddress.region,
-        postalCode: deliveryAddress.postalCode,
-        country: deliveryAddress.country,
-      },
-    });
   }
 
   return payAt(stripe, order.id, church.id as string, body);

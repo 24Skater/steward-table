@@ -71,11 +71,9 @@ export type CreateOrderResult =
 export async function createStorefrontOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
   // 1. Idempotency: a repeat gets the first copy's order, before and after any refusal
   // that the first copy itself may have caused (the last pickup place).
-  const repeat = async (): Promise<CreateOrderResult | null> => {
+  const repeat = async () => {
     const earlier = await placedBefore(params.churchId, params.clientRequestId);
-    return (
-      earlier && { ok: true, orderId: earlier.id, orderNumber: earlier.number, deduplicated: true }
-    );
+    return earlier && answerRepeat(params, earlier);
   };
   const earlier = await repeat();
   if (earlier) return earlier;
@@ -167,6 +165,8 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         takenByName: params.takenByName ?? null,
         clientRequestId: params.clientRequestId ?? null,
         receiptLanguageVersion: 1,
+        // In the same write as the order, so that neither is ever saved without the other.
+        ...deliveryOf(params, zone?.id ?? null),
         items: {
           create: lines.map(({ modifiers, total, ...line }) => ({
             ...line,
@@ -204,27 +204,28 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   }
   if (!order) return (await repeat()) ?? SLOT_FILLED;
 
-  // 9. Create DeliveryInfo for delivery orders
-  if (params.fulfillment === "DELIVERY" && params.deliveryAddress) {
-    await db.deliveryInfo.create({
-      data: {
-        orderId: order.id,
-        zoneId: zone?.id ?? null,
-        recipientName: params.customerName.trim(),
-        phone: params.phone ?? "",
-        line1: params.deliveryAddress.line1,
-        city: params.deliveryAddress.city,
-        region: params.deliveryAddress.region,
-        postalCode: params.deliveryAddress.postalCode,
-        country: params.deliveryAddress.country,
-      },
-    });
-  }
+  // 9. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
+  await submit(params, order.id);
 
-  // 10. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
+  return { ok: true, orderId: order.id, orderNumber: order.number, deduplicated: false };
+}
+
+function deliveryOf(params: CreateOrderParams, zoneId: string | null) {
+  const address = params.fulfillment === "DELIVERY" ? params.deliveryAddress : null;
+  if (!address) return {};
+  const { line1, city, region, postalCode, country } = address;
+  const recipient = { recipientName: params.customerName.trim(), phone: params.phone ?? "" };
+  return {
+    deliveryInfo: {
+      create: { zoneId, ...recipient, line1, city, region, postalCode, country },
+    },
+  };
+}
+
+async function submit(params: CreateOrderParams, orderId: string): Promise<void> {
   const quiet = params.headers && !(await mayMessageGuest(params.headers, params.churchId, params));
   try {
-    await transition(order.id, "SUBMITTED", {
+    await transition(orderId, "SUBMITTED", {
       actorId: params.takenById ?? undefined,
       queue: quiet ? quietQueue : effectQueue,
     });
@@ -232,9 +233,25 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
     // Staff canceled it in the moment since it was saved; the order page says so.
     if (!(err instanceof InvalidTransitionError)) throw err;
   }
+}
 
-  // 11. Return success
-  return { ok: true, orderId: order.id, orderNumber: order.number, deduplicated: false };
+/** What a repeat is told. An order left half-placed is sent on first. */
+async function answerRepeat(
+  params: CreateOrderParams,
+  earlier: NonNullable<Awaited<ReturnType<typeof placedBefore>>>,
+): Promise<CreateOrderResult> {
+  const refuse = (error: string) => ({ ok: false as const, status: 409, error });
+  if (earlier.status === "CANCELED") {
+    return refuse("That order was canceled. Reload the page and order again.");
+  }
+  if (earlier.status === "DRAFT") {
+    if (earlier.byCard) {
+      return refuse("That order was not paid by card. Reload the page and order again.");
+    }
+    // Two copies here at once: one makes the move and the other finds it made.
+    await submit(params, earlier.id);
+  }
+  return { ok: true, orderId: earlier.id, orderNumber: earlier.number, deduplicated: true };
 }
 
 /** Guests are held to the menu's rules; staff and volunteers sell as they always have. */
