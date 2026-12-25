@@ -1,7 +1,8 @@
 "use client";
 
 import { changeStatuses } from "@/components/orders/bulk-status";
-import { AlertTriangle } from "lucide-react";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KitchenOrderCard } from "./kitchen-order-card";
 import { KitchenTopBar } from "./kitchen-top-bar";
@@ -158,17 +159,20 @@ export function KitchenDisplay({ slug, kitchenName, timeZone }: KitchenDisplayPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
-  const handleMarkReady = useCallback(async (orderId: string) => {
-    try {
-      const res = await fetch(`/api/orders/${orderId}/ready`, { method: "POST" });
-      if (!res.ok) throw new Error("Failed to mark ready");
+  const handleMarkReady = useCallback(
+    async (orderId: string) => {
+      const number = orders.find((o) => o.id === orderId)?.number;
+      setKitchenError(null);
+      const failed = await save(
+        `Could not mark order #${number} ready.`,
+        fetch(`/api/orders/${orderId}/ready`, { method: "POST" }),
+      );
       // Optimistically remove the card — SSE will reconcile on the next poll
-      setOrders((prev) => prev.filter((o) => o.id !== orderId));
-    } catch {
-      setKitchenError("Could not mark order ready. Please try again.");
-      setTimeout(() => setKitchenError(null), 4000);
-    }
-  }, []);
+      if (!failed) setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      else setKitchenError(failed);
+    },
+    [orders],
+  );
 
   const handleMarkAllReady = useCallback(async () => {
     const inKitchenIds = orders.filter((o) => o.status === "IN_KITCHEN").map((o) => o.id);
@@ -176,18 +180,11 @@ export function KitchenDisplay({ slug, kitchenName, timeZone }: KitchenDisplayPr
     if (inKitchenIds.length === 0) return;
 
     setMarkingAllReady(true);
-    try {
-      const failures = await changeStatuses(inKitchenIds, "READY");
-      if (failures.length > 0) {
-        setKitchenError(failures.join(" "));
-        setTimeout(() => setKitchenError(null), 10_000);
-      }
-    } catch {
-      setKitchenError("Could not mark all orders ready. Please try again.");
-      setTimeout(() => setKitchenError(null), 4000);
-    } finally {
-      setMarkingAllReady(false);
-    }
+    setKitchenError(null);
+    // Never throws: every way of failing comes back as a sentence.
+    const failures = await changeStatuses(inKitchenIds, "READY");
+    if (failures.length > 0) setKitchenError(failures.join(" "));
+    setMarkingAllReady(false);
   }, [orders]);
 
   const inKitchenCount = orders.filter((o) => o.status === "IN_KITCHEN").length;
@@ -196,12 +193,7 @@ export function KitchenDisplay({ slug, kitchenName, timeZone }: KitchenDisplayPr
 
   return (
     <div className="flex flex-col h-full bg-slate-950 overflow-hidden">
-      {kitchenError && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg bg-red-900/90 px-4 py-2.5 text-sm text-red-100 shadow-xl">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          {kitchenError}
-        </div>
-      )}
+      <SaveError message={kitchenError} onDismiss={() => setKitchenError(null)} />
       <KitchenTopBar
         orderCount={orders.length}
         currentTime={currentTime}

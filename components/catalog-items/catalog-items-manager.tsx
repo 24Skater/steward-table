@@ -10,7 +10,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { SaveError } from "@/components/ui/save-error";
 import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
+import { save } from "@/lib/save";
 import {
   DndContext,
   type DragEndEvent,
@@ -109,6 +111,7 @@ function InlinePrice({
     priceOverride !== null ? (priceOverride / 100).toFixed(2) : "",
   );
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -134,17 +137,19 @@ function InlinePrice({
     }
 
     setSaving(true);
-    try {
-      const res = await fetch(`/api/catalogs/${catalogId}/items?itemId=${itemId}`, {
+    setError(null);
+    const failed = await save(
+      "Could not save the price.",
+      fetch(`/api/catalogs/${catalogId}/items?itemId=${itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ priceOverride: nextOverride }),
-      });
-      if (res.ok) onSaved(nextOverride);
-    } finally {
-      setSaving(false);
-      setEditing(false);
-    }
+      }),
+    );
+    setError(failed);
+    if (!failed) onSaved(nextOverride);
+    setSaving(false);
+    setEditing(false);
   }
 
   if (editing) {
@@ -174,24 +179,27 @@ function InlinePrice({
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        setValue(
-          priceOverride !== null
-            ? (priceOverride / 100).toFixed(2)
-            : (defaultPrice / 100).toFixed(2),
-        );
-        setEditing(true);
-      }}
-      className="text-sm font-medium text-slate-700 tabular-nums hover:underline underline-offset-2 focus:outline-none"
-      title="Click to edit price override"
-    >
-      ${(displayPrice / 100).toFixed(2)}
-      {priceOverride !== null && (
-        <span className="ml-1 text-xs font-normal text-slate-400">override</span>
-      )}
-    </button>
+    <>
+      <SaveError message={error} onDismiss={() => setError(null)} />
+      <button
+        type="button"
+        onClick={() => {
+          setValue(
+            priceOverride !== null
+              ? (priceOverride / 100).toFixed(2)
+              : (defaultPrice / 100).toFixed(2),
+          );
+          setEditing(true);
+        }}
+        className="text-sm font-medium text-slate-700 tabular-nums hover:underline underline-offset-2 focus:outline-none"
+        title="Click to edit price override"
+      >
+        ${(displayPrice / 100).toFixed(2)}
+        {priceOverride !== null && (
+          <span className="ml-1 text-xs font-normal text-slate-400">override</span>
+        )}
+      </button>
+    </>
   );
 }
 
@@ -208,6 +216,7 @@ function InlineMaxQty({ catalogId, itemId, maxQuantityPerOrder, onSaved }: Inlin
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(maxQuantityPerOrder?.toString() ?? "");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -231,17 +240,19 @@ function InlineMaxQty({ catalogId, itemId, maxQuantityPerOrder, onSaved }: Inlin
     }
 
     setSaving(true);
-    try {
-      const res = await fetch(`/api/catalogs/${catalogId}/items?itemId=${itemId}`, {
+    setError(null);
+    const failed = await save(
+      "Could not save the limit per order.",
+      fetch(`/api/catalogs/${catalogId}/items?itemId=${itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ maxQuantityPerOrder: next }),
-      });
-      if (res.ok) onSaved(next);
-    } finally {
-      setSaving(false);
-      setEditing(false);
-    }
+      }),
+    );
+    setError(failed);
+    if (!failed) onSaved(next);
+    setSaving(false);
+    setEditing(false);
   }
 
   if (editing) {
@@ -271,21 +282,24 @@ function InlineMaxQty({ catalogId, itemId, maxQuantityPerOrder, onSaved }: Inlin
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        setValue(maxQuantityPerOrder?.toString() ?? "");
-        setEditing(true);
-      }}
-      className="text-xs text-slate-500 hover:underline underline-offset-2 focus:outline-none"
-      title="Click to set max per order"
-    >
-      {maxQuantityPerOrder !== null ? (
-        `max ${maxQuantityPerOrder}`
-      ) : (
-        <span className="text-slate-300">no max</span>
-      )}
-    </button>
+    <>
+      <SaveError message={error} onDismiss={() => setError(null)} />
+      <button
+        type="button"
+        onClick={() => {
+          setValue(maxQuantityPerOrder?.toString() ?? "");
+          setEditing(true);
+        }}
+        className="text-xs text-slate-500 hover:underline underline-offset-2 focus:outline-none"
+        title="Click to set max per order"
+      >
+        {maxQuantityPerOrder !== null ? (
+          `max ${maxQuantityPerOrder}`
+        ) : (
+          <span className="text-slate-300">no max</span>
+        )}
+      </button>
+    </>
   );
 }
 
@@ -447,22 +461,24 @@ export function CatalogItemsManager({
     }));
   }
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   async function handleToggleAvailability(ci: CatalogItem) {
     const next = !ci.isAvailable;
     patchItem(ci.itemId, { isAvailable: next });
     setTogglingId(ci.itemId);
-    try {
-      const res = await fetch(`/api/catalogs/${catalog.id}/items?itemId=${ci.itemId}`, {
+    setSaveError(null);
+    const failed = await save(
+      `Could not change availability of "${ci.item.name}".`,
+      fetch(`/api/catalogs/${catalog.id}/items?itemId=${ci.itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAvailable: next }),
-      });
-      if (!res.ok) patchItem(ci.itemId, { isAvailable: ci.isAvailable });
-    } catch {
-      patchItem(ci.itemId, { isAvailable: ci.isAvailable });
-    } finally {
-      setTogglingId(null);
-    }
+      }),
+    );
+    if (failed) patchItem(ci.itemId, { isAvailable: ci.isAvailable });
+    setSaveError(failed);
+    setTogglingId(null);
   }
 
   async function handleDragEnd(event: DragEndEvent) {
@@ -475,14 +491,18 @@ export function CatalogItemsManager({
 
     const reordered = arrayMove(catalog.items, oldIndex, newIndex);
     setCatalog((prev) => ({ ...prev, items: reordered }));
+    setSaveError(null);
 
-    await fetch(`/api/catalogs/${catalog.id}/items/reorder`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ itemIds: reordered.map((ci) => ci.itemId) }),
-    }).catch(() => {
-      setCatalog((prev) => ({ ...prev, items: catalog.items }));
-    });
+    const failed = await save(
+      "Could not save the new order of items.",
+      fetch(`/api/catalogs/${catalog.id}/items/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemIds: reordered.map((ci) => ci.itemId) }),
+      }),
+    );
+    if (failed) setCatalog((prev) => ({ ...prev, items: catalog.items }));
+    setSaveError(failed);
   }
 
   function openPublishDialog() {
@@ -542,6 +562,7 @@ export function CatalogItemsManager({
 
   return (
     <div className="space-y-6">
+      <SaveError message={saveError} onDismiss={() => setSaveError(null)} />
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">

@@ -4,8 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SaveError } from "@/components/ui/save-error";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { save } from "@/lib/save";
 import { ArrowLeft, ImageIcon, Loader2, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -319,6 +321,7 @@ function ModifierGroupCard({
 }: ModifierGroupCardProps) {
   const [showAddOption, setShowAddOption] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletingOptionId, setDeletingOptionId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -333,36 +336,36 @@ function ModifierGroupCard({
       return;
     }
     setDeleting(true);
-    try {
-      const res = await fetch(`/api/menu/items/${itemId}/modifier-groups/${binding.id}`, {
+    setDeleteError(null);
+    const failed = await save(
+      `Could not delete "${group.name}".`,
+      fetch(`/api/menu/items/${itemId}/modifier-groups/${binding.id}`, {
         method: "DELETE",
-      });
-      if (!res.ok) throw new Error("Failed to delete group");
-      onGroupDeleted(binding.id);
-    } catch {
-      setDeleting(false);
-      setConfirmDelete(false);
-    }
+      }),
+    );
+    if (!failed) return onGroupDeleted(binding.id);
+    setDeleteError(failed);
+    setDeleting(false);
+    setConfirmDelete(false);
   }
 
   async function handleDeleteOption(optionId: string) {
     setDeletingOptionId(optionId);
-    try {
-      const res = await fetch(
-        `/api/menu/items/${itemId}/modifier-groups/${binding.id}/options/${optionId}`,
-        { method: "DELETE" },
-      );
-      if (!res.ok) throw new Error("Failed to delete option");
-      onOptionDeleted(binding.id, optionId);
-    } catch {
-      // revert silently
-    } finally {
-      setDeletingOptionId(null);
-    }
+    setDeleteError(null);
+    const failed = await save(
+      "Could not delete the option.",
+      fetch(`/api/menu/items/${itemId}/modifier-groups/${binding.id}/options/${optionId}`, {
+        method: "DELETE",
+      }),
+    );
+    setDeleteError(failed);
+    if (!failed) onOptionDeleted(binding.id, optionId);
+    setDeletingOptionId(null);
   }
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+      <SaveError message={deleteError} onDismiss={() => setDeleteError(null)} />
       {/* Group header */}
       <div className="flex items-start justify-between gap-2">
         <div>

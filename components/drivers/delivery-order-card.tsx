@@ -2,6 +2,7 @@
 
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { Badge } from "@/components/ui/badge";
+import { save } from "@/lib/save";
 import type { OrderStatus } from "@prisma/client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -53,33 +54,26 @@ export function DeliveryOrderCard({ order, drivers, canAssign }: DeliveryOrderCa
     setInFlight(true);
     setSelectedDriverId(driverId);
 
-    try {
-      const res = await fetch("/api/drivers/assign", {
+    const failed = await save(
+      `Could not assign a driver to order #${order.number}.`,
+      fetch("/api/drivers/assign", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderId: order.id,
           driverId: driverId === "" ? null : driverId,
         }),
-      });
-
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setError(data.error ?? "Failed to assign driver");
-        // Revert to original value on error
-        setSelectedDriverId(order.deliveryInfo?.driverId ?? "");
-      } else {
-        // Refresh to reflect the new assignment across both panels
-        router.refresh();
-      }
-    } catch {
-      setError("Network error");
+      }),
+    );
+    if (failed) {
+      setError(failed);
+      // Revert to original value on error
       setSelectedDriverId(order.deliveryInfo?.driverId ?? "");
-    } finally {
-      setInFlight(false);
+    } else {
+      // Refresh to reflect the new assignment across both panels
+      router.refresh();
     }
+    setInFlight(false);
   }
 
   const recipientLine = order.deliveryInfo
@@ -135,7 +129,11 @@ export function DeliveryOrderCard({ order, drivers, canAssign }: DeliveryOrderCa
             ))}
           </select>
           {inFlight && <p className="text-xs text-slate-400">Saving…</p>}
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-red-600">
+              {error}
+            </p>
+          )}
         </div>
       ) : order.deliveryInfo?.driverId ? (
         <Badge

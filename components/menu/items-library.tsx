@@ -10,6 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { AlertTriangle, Plus, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -57,7 +59,7 @@ function hasEsTranslation(item: LibraryItem): boolean {
 
 interface SetPriceDialogProps {
   count: number;
-  onConfirm: (mode: "fixed" | "percent", value: number) => Promise<void>;
+  onConfirm: (mode: "fixed" | "percent", value: number) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -79,12 +81,10 @@ function SetPriceDialog({ count, onConfirm, onClose }: SetPriceDialogProps) {
       return;
     }
     setBusy(true);
-    try {
-      await onConfirm(mode, num);
-      onClose();
-    } finally {
-      setBusy(false);
-    }
+    const failed = await onConfirm(mode, num);
+    setError(failed);
+    setBusy(false);
+    if (!failed) onClose();
   }
 
   return (
@@ -128,7 +128,11 @@ function SetPriceDialog({ count, onConfirm, onClose }: SetPriceDialogProps) {
               placeholder={mode === "fixed" ? "3.00" : "10"}
               autoFocus
             />
-            {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
+            {error && (
+              <p role="alert" className="text-xs text-red-600 mt-1">
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -148,23 +152,22 @@ function SetPriceDialog({ count, onConfirm, onClose }: SetPriceDialogProps) {
 
 interface SetTaxCategoryDialogProps {
   count: number;
-  onConfirm: (taxCategory: string | null) => Promise<void>;
+  onConfirm: (taxCategory: string | null) => Promise<string | null>;
   onClose: () => void;
 }
 
 function SetTaxCategoryDialog({ count, onConfirm, onClose }: SetTaxCategoryDialogProps) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    try {
-      await onConfirm(value.trim() || null);
-      onClose();
-    } finally {
-      setBusy(false);
-    }
+    const failed = await onConfirm(value.trim() || null);
+    setError(failed);
+    setBusy(false);
+    if (!failed) onClose();
   }
 
   return (
@@ -187,6 +190,11 @@ function SetTaxCategoryDialog({ count, onConfirm, onClose }: SetTaxCategoryDialo
               placeholder="e.g. FOOD, TAX_EXEMPT"
               autoFocus
             />
+            {error && (
+              <p role="alert" className="text-xs text-red-600 mt-1">
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -224,26 +232,32 @@ function BulkActionBar({
   const count = selected.size;
   const selectedIds = Array.from(selected);
 
-  async function callBulk(body: object) {
-    const res = await fetch("/api/menu/items/bulk", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, itemIds: selectedIds }),
-    });
-    if (!res.ok) throw new Error("Bulk operation failed");
+  const [error, setError] = useState<string | null>(null);
+
+  async function callBulk(body: object, onSaved: () => void): Promise<string | null> {
+    setError(null);
+    const failed = await save(
+      "Could not change the selected items.",
+      fetch("/api/menu/items/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, itemIds: selectedIds }),
+      }),
+    );
+    if (failed) return failed;
+    onSaved();
+    onClearSelection();
+    return null;
   }
 
   async function handleSetStatus(value: "ACTIVE" | "INACTIVE") {
     setBusy(true);
-    try {
-      await callBulk({ action: "set_status", value });
-      onBulkUpdate(selectedIds, { status: value });
-      onClearSelection();
-    } catch {
-      /* show nothing — user can retry */
-    } finally {
-      setBusy(false);
-    }
+    setError(
+      await callBulk({ action: "set_status", value }, () =>
+        onBulkUpdate(selectedIds, { status: value }),
+      ),
+    );
+    setBusy(false);
   }
 
   async function handleArchive() {
@@ -254,30 +268,22 @@ function BulkActionBar({
     )
       return;
     setBusy(true);
-    try {
-      await callBulk({ action: "archive" });
-      onBulkRemove(selectedIds);
-      onClearSelection();
-    } catch {
-      /* */
-    } finally {
-      setBusy(false);
-    }
+    setError(await callBulk({ action: "archive" }, () => onBulkRemove(selectedIds)));
+    setBusy(false);
   }
 
-  async function handleSetPrice(mode: "fixed" | "percent", value: number) {
-    await callBulk({ action: "set_price", mode, value });
-    if (mode === "fixed") {
-      const cents = Math.round(value * 100);
-      onBulkUpdate(selectedIds, { defaultPrice: cents });
-    }
-    onClearSelection();
+  function handleSetPrice(mode: "fixed" | "percent", value: number) {
+    return callBulk({ action: "set_price", mode, value }, () => {
+      if (mode === "fixed") {
+        onBulkUpdate(selectedIds, { defaultPrice: Math.round(value * 100) });
+      }
+    });
   }
 
-  async function handleSetTax(taxCategory: string | null) {
-    await callBulk({ action: "set_tax_category", taxCategory });
-    onBulkUpdate(selectedIds, { taxCategory });
-    onClearSelection();
+  function handleSetTax(taxCategory: string | null) {
+    return callBulk({ action: "set_tax_category", taxCategory }, () =>
+      onBulkUpdate(selectedIds, { taxCategory }),
+    );
   }
 
   const canDelete = selectedIds.every((id) => {
@@ -287,6 +293,7 @@ function BulkActionBar({
 
   return (
     <>
+      <SaveError message={error} onDismiss={() => setError(null)} />
       <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 shadow-2xl shadow-slate-900/30 border border-slate-700">
         <span className="text-sm text-slate-300 font-medium mr-2 shrink-0">{count} selected</span>
         <button
@@ -523,19 +530,25 @@ export function ItemsLibrary({ items: initialItems }: ItemsLibraryProps) {
     });
   }
 
+  const [toggleError, setToggleError] = useState<string | null>(null);
+
   async function handleToggleStatus(itemId: string, next: "ACTIVE" | "INACTIVE") {
     setInFlight(itemId);
-    try {
-      const res = await fetch(`/api/menu/items/${itemId}`, {
+    setToggleError(null);
+    const name = items.find((it) => it.id === itemId)?.name;
+    const failed = await save(
+      `Could not change "${name}".`,
+      fetch(`/api/menu/items/${itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: next }),
-      });
-      if (!res.ok) return;
+      }),
+    );
+    setToggleError(failed);
+    if (!failed) {
       setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, status: next } : it)));
-    } finally {
-      setInFlight(null);
     }
+    setInFlight(null);
   }
 
   function handleBulkUpdate(updatedIds: string[], patch: Partial<LibraryItem>) {
@@ -548,6 +561,7 @@ export function ItemsLibrary({ items: initialItems }: ItemsLibraryProps) {
 
   return (
     <div className="space-y-4">
+      <SaveError message={toggleError} onDismiss={() => setToggleError(null)} />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
