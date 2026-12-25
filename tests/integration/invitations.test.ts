@@ -75,6 +75,30 @@ describe.skipIf(!process.env.DATABASE_URL)("invitations", () => {
     expect(await membershipOf(user.id)).toMatchObject({ roles: ["STAFF"], status: "ACTIVE" });
   });
 
+  it("sends a church thirty invitations an hour, and then no more", async () => {
+    const busy = await makeChurch();
+    const owner = await makeUser("busy-owner");
+    await raw.membership.create({
+      data: { userId: owner.id, churchId: busy.churchId, roles: ["OWNER"] },
+    });
+    mocks.session = await sessionFor(owner.id);
+    // As many as the hour allows less one, as the limiter writes them.
+    await raw.verificationToken.createMany({
+      data: Array.from({ length: 29 }, (_, i) => ({
+        identifier: `limit:invites:${busy.churchId}`,
+        token: `${busy.slug}-${i}`,
+        expires: new Date(Date.now() + 60_000),
+      })),
+    });
+    const send = (email: string) => invite(post("/api/team/invitations", { email, role: "STAFF" }));
+
+    expect((await send("last@example.org")).status).toBe(201);
+    const refused = await send("over@example.org");
+    expect(refused.status).toBe(429);
+    expect((await refused.json()).error).toContain("Try again in an hour");
+    expect(await raw.invitation.count({ where: { churchId: busy.churchId } })).toBe(1);
+  });
+
   it.each(["REVOKED", "EXPIRED"])("refuses a %s invitation", async (status) => {
     const user = await makeUser("late");
     const token = await invitationFor(user.email ?? "", "STAFF", status);
