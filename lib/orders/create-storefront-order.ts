@@ -1,8 +1,10 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { mayMessageGuest } from "@/lib/notifications/guest-limits";
+import { churchPayments } from "@/lib/orders/church-payments";
 import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
 import { orderContact } from "@/lib/orders/order-contact";
+import { takesAtCounter } from "@/lib/orders/payment-methods";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
 import { priceLines } from "@/lib/orders/price-lines";
 import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
@@ -250,6 +252,10 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
 /** Guests are held to the menu's rules; staff and volunteers sell as they always have. */
 async function checkedLines(params: CreateOrderParams) {
   if (params.channel === "ONLINE") {
+    if (!takesAtCounter(params.paymentMethod, await churchPayments(params.churchId))) {
+      const error = "That way of paying is not offered. Reload the page and choose another.";
+      return { ok: false as const, status: 422, error };
+    }
     return checkShopperOrder({ id: params.churchId, currency: params.currency }, params);
   }
   const lines = await priceLines(params.churchId, params.items, { openOnly: true });

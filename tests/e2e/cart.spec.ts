@@ -50,6 +50,8 @@ for (const width of [1280, 320]) {
     await drawer.getByRole("button", { name: "Proceed to checkout" }).click();
 
     await page.getByLabel("Name").fill("Guest Tester");
+    // Already chosen: checkout starts on a way to pay the church offers.
+    await expect(page.getByRole("button", { name: "Cash on pickup", pressed: true })).toBeVisible();
     await page.getByRole("button", { name: "Cash on pickup" }).click();
     await page.getByRole("button", { name: /Place order/ }).click();
 

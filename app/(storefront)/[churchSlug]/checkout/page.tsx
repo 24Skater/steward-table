@@ -6,13 +6,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCart } from "@/hooks/use-cart";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
+import { type PaymentChoice, paymentChoices } from "@/lib/orders/payment-methods";
 import type { PriceChange } from "@/lib/orders/shopper-order";
 import { addDays, formatIn, wallTime } from "@/lib/time/church-time";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type FulfillmentType = "PICKUP" | "DELIVERY" | "DINE_IN";
-type PaymentMethod = "pay_online" | "pay_on_pickup" | "cash" | "zelle";
+type PaymentMethod = PaymentChoice;
 
 const FULFILLMENT_LABELS: Record<FulfillmentType, string> = {
   PICKUP: "Pickup",
@@ -62,7 +63,7 @@ export default function CheckoutPage() {
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [fulfillment, setFulfillment] = useState<FulfillmentType>("PICKUP");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pay_on_pickup");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [stripeEnabled, setStripeEnabled] = useState(false);
   const [acceptCash, setAcceptCash] = useState(true);
   const [acceptZelle, setAcceptZelle] = useState(false);
@@ -149,9 +150,15 @@ export default function CheckoutPage() {
           dineInEnabled?: boolean;
           churchName?: string;
         }) => {
-          setStripeEnabled(data.stripeEnabled);
-          setAcceptCash(data.acceptCash ?? true);
-          setAcceptZelle(data.acceptZelle ?? false);
+          const payments = {
+            stripeEnabled: data.stripeEnabled,
+            acceptCash: data.acceptCash ?? true,
+            acceptZelle: data.acceptZelle ?? false,
+          };
+          setStripeEnabled(payments.stripeEnabled);
+          setAcceptCash(payments.acceptCash);
+          setAcceptZelle(payments.acceptZelle);
+          setPaymentMethod(paymentChoices(payments)[0] as PaymentMethod);
           if (data.churchName) setChurchName(data.churchName);
           const pickup = data.pickupEnabled ?? true;
           const delivery = data.deliveryEnabled ?? false;
@@ -655,6 +662,7 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("pay_online")}
+                  aria-pressed={paymentMethod === "pay_online"}
                   className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
                     paymentMethod === "pay_online"
                       ? "border-emerald-500 bg-emerald-50 text-emerald-700"
@@ -668,6 +676,7 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("cash")}
+                  aria-pressed={paymentMethod === "cash"}
                   className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
                     paymentMethod === "cash"
                       ? "border-emerald-500 bg-emerald-50 text-emerald-700"
@@ -681,6 +690,7 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("zelle")}
+                  aria-pressed={paymentMethod === "zelle"}
                   className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
                     paymentMethod === "zelle"
                       ? "border-emerald-500 bg-emerald-50 text-emerald-700"
@@ -694,6 +704,7 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("pay_on_pickup")}
+                  aria-pressed={paymentMethod === "pay_on_pickup"}
                   className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
                     paymentMethod === "pay_on_pickup"
                       ? "border-emerald-500 bg-emerald-50 text-emerald-700"

@@ -141,6 +141,8 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Ways of paying you switched off are now refused**, not only hidden. With cash off,
+  an order sent to the order API needs `paymentMethod` (`zelle`), or is refused.
 - **Stock counts now move.** Earlier versions never took stock off when an order was
   placed. Now they do, and a canceled or refunded order gives back what it took.
   Orders placed before upgrading took nothing and give nothing back, so **count your
