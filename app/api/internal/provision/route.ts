@@ -16,7 +16,8 @@
  *    is what makes retrying safe rather than merely tolerable.
  *
  * `ownerEmail` is made the church's OWNER, also on a retry for a church that has
- * none. The answer is the same whether or not the address had an account.
+ * none. The answer says nothing about whether the address had an account, except
+ * `owner_account_conflict`: then nothing changed and a person has to act.
  *
  * There is deliberately no DNS or certificate work here. The wildcard record
  * and wildcard certificate already resolve the tenant host for this product.
@@ -24,7 +25,7 @@
 
 import { db } from "@/lib/db";
 import { createDefaultKitchen } from "@/lib/kitchens/defaults";
-import { ensureOwner } from "@/lib/platform/grant-owner";
+import { OwnerAccountConflict, ensureOwner } from "@/lib/platform/grant-owner";
 import { isPlatformRequest } from "@/lib/platform/service-token";
 import { checkSlugFormat } from "@/lib/platform/slug";
 import { type NextRequest, NextResponse } from "next/server";
@@ -85,8 +86,9 @@ async function alreadyProvisioned(
     );
   }
 
-  await ensureKitchen(existing.id);
+  // The owner first: a conflict there must change nothing.
   if (ownerEmail) await db.$transaction((tx) => ensureOwner(tx, existing.id, ownerEmail));
+  await ensureKitchen(existing.id);
   return NextResponse.json({ state: "ready", churchId: existing.id, created: false });
 }
 
@@ -109,7 +111,29 @@ async function createChurch(
   });
 }
 
+function accountConflict({ userId }: OwnerAccountConflict): NextResponse {
+  console.warn(`[provision] owner_account_conflict: nothing changed, see user ${userId}.`);
+  return NextResponse.json(
+    {
+      state: "failed",
+      error: "owner_account_conflict",
+      detail:
+        "The owner's account needs a person to check it, and nothing was changed. The server log has its user id. Follow owner_account_conflict in docs/MULTI-TENANCY.md, then provision again.",
+    },
+    { status: 409 },
+  );
+}
+
 export async function POST(req: NextRequest) {
+  try {
+    return await provision(req);
+  } catch (error) {
+    if (error instanceof OwnerAccountConflict) return accountConflict(error);
+    throw error;
+  }
+}
+
+async function provision(req: NextRequest): Promise<NextResponse> {
   if (!isPlatformRequest(req.headers.get("authorization"))) {
     return NextResponse.json({ state: "failed", error: "unauthorized" }, { status: 401 });
   }
@@ -164,9 +188,11 @@ export async function POST(req: NextRequest) {
   try {
     await createChurch(orgId, slug, organizationName, ownerEmail);
   } catch (error) {
-    const raced = isUniqueViolation(error) ? await alreadyProvisioned(orgId, ownerEmail) : null;
-    if (!raced) throw error;
-    return raced;
+    if (!isUniqueViolation(error)) throw error;
+    const raced = await alreadyProvisioned(orgId, ownerEmail);
+    if (raced) return raced;
+    // Another church may have made this owner's account a moment ago; it is there now.
+    await createChurch(orgId, slug, organizationName, ownerEmail);
   }
 
   return NextResponse.json({ state: "ready", churchId: orgId, created: true }, { status: 201 });

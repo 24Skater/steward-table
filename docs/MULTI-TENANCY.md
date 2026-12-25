@@ -98,6 +98,31 @@ owner signs in at the church's address with an emailed link, or with a single
 sign-on that has verified the address. Calling it again for a church with no
 active owner adds one.
 
+An account that already has the address is used only if nobody can sign in to it
+without having proved the address. One with a password, a sign-in that did not
+verify this address, or one that was removed, gives the address up to a new
+account. If that would lock somebody out of a church they are active in, the call
+answers `409` with `owner_account_conflict` instead, changes nothing, and logs
+the account's user id. Then:
+
+1. Ask the owner, at that address, whether the account is theirs.
+2. If it is, remove the other ways in. They then sign in with an emailed link or
+   single sign-on. An open session stays open until it expires, so do this only
+   for an account that is theirs.
+
+   ```sql
+   UPDATE users SET "passwordHash" = NULL, "deletedAt" = NULL WHERE id = '<user id>';
+   DELETE FROM accounts WHERE "userId" = '<user id>';
+   ```
+
+3. If it is not, take the address off it. It can no longer sign in with it.
+
+   ```sql
+   UPDATE users SET email = NULL WHERE id = '<user id>';
+   ```
+
+4. Send the provisioning request again.
+
 Links are built from the church's stored address, never from the request. The
 proxy must pass the `Host` header through and overwrite `X-Forwarded-Host` and
 `X-Forwarded-Proto`: sign-in links are written from them. A request whose

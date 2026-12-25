@@ -8,20 +8,35 @@ import { type SsoProfileClaims, hasVerifiedEmail } from "@/lib/auth/sso";
 import type { Prisma } from "@prisma/client";
 import { decodeJwt } from "jose";
 
+/** The address's account is in a church and cannot be trusted: a person has to sort it out. */
+export class OwnerAccountConflict extends Error {
+  constructor(public readonly userId: string) {
+    super("owner_account_conflict");
+  }
+}
+
 /** Whether the provider behind a linked sign-in had verified this address. */
 function vouchesFor(idToken: string | null, email: string): boolean {
   if (!idToken) return false;
-  // Auth.js checked the signature when it stored the token.
-  const claims = decodeJwt(idToken) as SsoProfileClaims;
-  return claims.email?.toLowerCase() === email && hasVerifiedEmail(claims);
+  try {
+    // Auth.js checked the signature when it stored the token.
+    const claims = decodeJwt(idToken) as SsoProfileClaims;
+    return claims.email?.toLowerCase() === email && hasVerifiedEmail(claims);
+  } catch {
+    return false;
+  }
 }
 
 const HELD_BY = {
   id: true,
   passwordHash: true,
-  emailVerified: true,
   deletedAt: true,
   accounts: { select: { id_token: true } },
+  memberships: {
+    where: { status: "ACTIVE", church: { deletedAt: null } },
+    select: { id: true },
+    take: 1,
+  },
 } satisfies Prisma.UserSelect;
 
 /** False when somebody who never proved the address can be signed in as this account. */
@@ -29,7 +44,8 @@ function onlyItsOwner(
   user: Prisma.UserGetPayload<{ select: typeof HELD_BY }>,
   email: string,
 ): boolean {
-  if (user.deletedAt || (user.passwordHash && !user.emailVerified)) return false;
+  // Even beside a proven address: whoever set it, or a session it opened, may remain.
+  if (user.deletedAt || user.passwordHash) return false;
   return user.accounts.every((account) => vouchesFor(account.id_token, email));
 }
 
@@ -44,6 +60,8 @@ async function accountFor(tx: Prisma.TransactionClient, email: string): Promise<
   });
   if (user && onlyItsOwner(user, email)) return user.id;
   if (user) {
+    // Taking the address would end their sign-in to a church they are in.
+    if (user.memberships.length > 0) throw new OwnerAccountConflict(user.id);
     await tx.user.update({ where: { id: user.id }, data: { email: null } });
     console.warn(`[provision] user ${user.id} never proved its address and no longer holds it.`);
   }
@@ -60,7 +78,13 @@ export async function ensureOwner(
   // One call at a time per church: two could each see no owner.
   await tx.$queryRaw`SELECT id FROM churches WHERE id = ${churchId} FOR NO KEY UPDATE`;
   const owners = await tx.membership.count({
-    where: { churchId, status: "ACTIVE", roles: { has: "OWNER" } },
+    where: {
+      churchId,
+      status: "ACTIVE",
+      roles: { has: "OWNER" },
+      // An account that cannot sign in owns nothing.
+      user: { deletedAt: null, email: { not: null } },
+    },
   });
   if (owners > 0) return;
 

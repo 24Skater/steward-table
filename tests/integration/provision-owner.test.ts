@@ -1,10 +1,12 @@
 import { POST as provisionRoute } from "@/app/api/internal/provision/route";
 import { GET as authGet } from "@/app/auth/[...nextauth]/route";
+import SignInPage from "@/app/auth/sign-in/page";
 import OnboardingPage from "@/app/onboarding/page";
 import { auth, signIn } from "@/lib/auth";
 import bcrypt from "bcryptjs";
 import { UnsecuredJWT } from "jose";
 import { NextRequest } from "next/server";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanUp, makeChurch, raw } from "./two-churches";
 
@@ -98,7 +100,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     });
 
   /** A request from this browser to the church's own address. */
-  const at = (org: Org, cookie = "") => {
+  const at = (org: Pick<Org, "slug">, cookie = "") => {
     mocks.headers = new Headers({ host: hostOf(org.slug), cookie });
   };
 
@@ -118,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
       .join("; ");
   }
 
-  async function signInByPassword(org: Org, email: string) {
+  async function signInByPassword(org: Pick<Org, "slug">, email: string) {
     at(org);
     mocks.jar.clear();
     await signIn("credentials", { email, password: PASSWORD, redirect: false });
@@ -132,14 +134,12 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     return (session?.user.memberships ?? []).map((m) => [m.churchId, m.roles.join()]);
   }
 
-  const account = (email: string, verified: boolean, provider = "google") => ({
-    create: {
-      type: "oidc",
-      provider,
-      providerAccountId: `${provider}-${email}`,
-      id_token: new UnsecuredJWT({ email, email_verified: verified }).encode(),
-    },
+  const stored = (email: string, id_token: string | null, provider = "google") => ({
+    create: { type: "oidc", provider, providerAccountId: `${provider}-${email}`, id_token },
   });
+
+  const account = (email: string, verified: boolean, provider = "google") =>
+    stored(email, new UnsecuredJWT({ email, email_verified: verified }).encode(), provider);
 
   async function existing(email: string, data: object) {
     return raw.user.create({ data: { email, name: `${tag}-existing`, ...data } });
@@ -188,14 +188,18 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     expect(await members(org)).toMatchObject([{ user: { id: user.id }, roles: ["OWNER"] }]);
   });
 
-  it("keeps an earlier password and open session out of the new church", async () => {
-    const elsewhere = await makeChurch();
-    const email = address();
+  /** Somebody who set a password for the address and, unless told otherwise, is in no church. */
+  async function withPassword(email: string, data: object = {}) {
     const passwordHash = await bcrypt.hash(PASSWORD, 4);
-    const squatter = await existing(email, {
-      passwordHash,
-      memberships: { create: { churchId: elsewhere.churchId, roles: ["STAFF"] } },
-    });
+    return existing(email, { passwordHash, ...data });
+  }
+
+  const emailOf = async (userId: string) =>
+    (await raw.user.findUniqueOrThrow({ where: { id: userId } })).email;
+
+  it("keeps an earlier password and open session out of the new church", async () => {
+    const email = address();
+    const squatter = await withPassword(email, { emailVerified: new Date() });
     const org = newOrg();
     const before = await signInByPassword(org, email);
     at(org, before);
@@ -206,7 +210,67 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     expect(await holds(org, before)).toEqual([]);
     await expect(signInByPassword(org, email)).rejects.toThrow();
     expect(await holds(org, await signInByLink(org, email))).toEqual([[org.orgId, "OWNER"]]);
-    expect(await raw.membership.count({ where: { userId: squatter.id } })).toBe(1);
+  });
+
+  const conflict = {
+    status: 409,
+    body: {
+      state: "failed",
+      error: "owner_account_conflict",
+      detail: expect.stringContaining("docs/MULTI-TENANCY.md"),
+    },
+  };
+
+  it.each([
+    ["a new church", false],
+    ["a church with no owner", true],
+  ])("changes nothing for %s when the account would lose a church", async (_what, made) => {
+    const elsewhere = await makeChurch();
+    const email = address();
+    const holder = await withPassword(email, {
+      memberships: { create: { churchId: elsewhere.churchId, roles: ["STAFF"] } },
+    });
+    const org = newOrg();
+    if (made) {
+      await raw.church.create({ data: { id: org.orgId, slug: org.slug, name: "Older" } });
+    }
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const answer = await provision(org, email);
+
+    expect(answer).toMatchObject(conflict);
+    expect(JSON.stringify(answer)).not.toContain(email);
+    expect(log.mock.calls).toEqual([[expect.stringContaining(holder.id)]]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(email);
+    log.mockRestore();
+    expect(await raw.church.count({ where: { id: org.orgId } })).toBe(made ? 1 : 0);
+    expect(await raw.kitchen.count({ where: { churchId: org.orgId } })).toBe(0);
+    expect(await members(org)).toEqual([]);
+    expect(await emailOf(holder.id)).toBe(email);
+    expect(await signInByPassword(elsewhere, email)).toContain("session-token");
+  });
+
+  it.each([
+    ["a removed membership", { status: "REMOVED" }, {}],
+    ["a suspended membership", { status: "SUSPENDED" }, {}],
+    ["only a deleted church", {}, { deletedAt: new Date() }],
+  ])("takes the address from an account with %s", async (_what, membership, churchData) => {
+    const elsewhere = await makeChurch();
+    await raw.church.update({ where: { id: elsewhere.churchId }, data: churchData });
+    const email = address();
+    const holder = await withPassword(email, {
+      memberships: {
+        create: { churchId: elsewhere.churchId, roles: ["STAFF"], ...(membership as object) },
+      },
+    });
+
+    expect((await provision(newOrg(), email)).status).toBe(201);
+
+    expect(await emailOf(holder.id)).toBeNull();
+  });
+
+  const two = (first: ReturnType<typeof account>, second: ReturnType<typeof account>) => ({
+    create: [first.create, second.create],
   });
 
   it.each([
@@ -215,9 +279,19 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
       "such a provider, before the owner used an emailed link",
       (e: string) => ({ emailVerified: new Date(), accounts: account(e, false) }),
     ],
+    ["a sign-in for another address", (e: string) => ({ accounts: account(`not-${e}`, true) })],
     [
-      "a password and somebody else's verified sign-in",
-      (e: string) => ({ passwordHash: "x", accounts: account(`not-${e}`, true) }),
+      "one vouching provider and one that does not",
+      (e: string) => ({ accounts: two(account(e, true), account(`not-${e}`, true, "auth0")) }),
+    ],
+    ["a sign-in with no stored token", (e: string) => ({ accounts: stored(e, null) })],
+    ["a sign-in with an empty token", (e: string) => ({ accounts: stored(e, "") })],
+    ["a sign-in with an unreadable token", (e: string) => ({ accounts: stored(e, "not.a.token") })],
+    ["a password", () => ({ passwordHash: "x" })],
+    ["a password and a proven address", () => ({ passwordHash: "x", emailVerified: new Date() })],
+    [
+      "a password and a vouching provider",
+      (e: string) => ({ passwordHash: "x", accounts: account(e, true) }),
     ],
     ["a removed account", () => ({ deletedAt: new Date(), emailVerified: new Date() })],
   ])("gives nothing to an account held through %s", async (_what, data) => {
@@ -230,6 +304,16 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     const [owner] = await members(org);
     expect(owner).toMatchObject({ roles: ["OWNER"], user: { email } });
     expect(owner?.user.id).not.toBe(squatter.id);
+  });
+
+  it("reads the provider's address whatever its case", async () => {
+    const org = newOrg();
+    const email = address();
+    const user = await existing(email, { accounts: account(email.toUpperCase(), true) });
+
+    await provision(org, email);
+
+    expect((await members(org))[0]?.user.id).toBe(user.id);
   });
 
   it("repairs a church that has no owner when the console calls again", async () => {
@@ -261,6 +345,64 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     expect(row?.status).toBe("REMOVED");
   });
 
+  const join = async (org: Org, data: object, user: object = {}) => {
+    const email = address();
+    const row = await existing(email, {
+      ...user,
+      memberships: { create: { churchId: org.orgId, ...data } },
+    });
+    return { email, id: row.id };
+  };
+
+  it.each([
+    ["only staff", { roles: ["STAFF"] }, {}],
+    ["a removed owner", { roles: ["OWNER"], status: "REMOVED" }, {}],
+    ["a suspended owner", { roles: ["OWNER"], status: "SUSPENDED" }, {}],
+    ["a deleted account as owner", { roles: ["OWNER"] }, { deletedAt: new Date() }],
+    ["an owner with no address", { roles: ["OWNER"] }, { email: null }],
+  ])("adds an owner to a church with %s", async (_what, membership, user) => {
+    const org = newOrg();
+    await provision(org);
+    await join(org, membership, user);
+    const email = address();
+
+    await provision(org, email);
+
+    expect(await members(org)).toContainEqual(
+      expect.objectContaining({
+        status: "ACTIVE",
+        roles: ["OWNER"],
+        user: expect.objectContaining({ email }),
+      }),
+    );
+  });
+
+  it.each([
+    ["removed", { roles: ["OWNER"], status: "REMOVED" }],
+    ["suspended", { roles: ["OWNER"], status: "SUSPENDED" }],
+    ["demoted", { roles: ["STAFF"] }],
+  ])("restores a %s owner when the church has no other", async (_what, membership) => {
+    const org = newOrg();
+    await provision(org);
+    const { email, id } = await join(org, membership);
+
+    await provision(org, email);
+
+    expect(await members(org)).toMatchObject([
+      { status: "ACTIVE", roles: ["OWNER"], user: { id } },
+    ]);
+  });
+
+  it("gives a deleted church no owner", async () => {
+    const org = newOrg();
+    await provision(org);
+    await raw.church.update({ where: { id: org.orgId }, data: { deletedAt: new Date() } });
+
+    expect((await provision(org, address())).status).toBe(409);
+
+    expect(await members(org)).toEqual([]);
+  });
+
   it.each([
     ["a new church", false],
     ["a church with no owner", true],
@@ -274,6 +416,36 @@ describe.skipIf(!process.env.DATABASE_URL)("the owner of a provisioned church", 
     expect(answers.map((a) => a.body.state)).toEqual(["ready", "ready"]);
     expect(await members(org)).toHaveLength(1);
   });
+
+  it("creates two churches at once for the same new address", async () => {
+    const email = address();
+
+    const answers = await Promise.all([newOrg(), newOrg()].map((org) => provision(org, email)));
+
+    expect(answers.map((a) => a.status)).toEqual([201, 201]);
+  });
+
+  it.each([
+    ["both", true, true, "Use “Continue with Steward ID” or the emailed link below."],
+    ["only email", false, true, "Use the emailed link below."],
+    ["only single sign-on", true, false, "Use “Continue with Steward ID” below."],
+    ["neither", false, false, "Sign in another way, or tell your administrator."],
+  ])(
+    "tells a new owner who tried Google what works, with %s on",
+    async (_what, sso, mail, next) => {
+      vi.stubEnv("AUTH0_ISSUER", sso ? "https://id.example.test" : "");
+      vi.stubEnv("AUTH0_CLIENT_ID", "id");
+      vi.stubEnv("AUTH0_CLIENT_SECRET", "secret");
+      vi.stubEnv("RESEND_API_KEY", mail ? "re_test" : "");
+
+      const page = await SignInPage({
+        searchParams: Promise.resolve({ error: "OAuthAccountNotLinked" }),
+      });
+
+      const html = renderToStaticMarkup(page).replaceAll("&quot;", '"');
+      expect(html).toContain(`That address is not connected to Google here. ${next}`);
+    },
+  );
 
   it("leaves neither church nor owner when the owner cannot be saved", async () => {
     const org = newOrg();
