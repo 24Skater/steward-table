@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 export default async function DriverLayout({
@@ -32,12 +33,17 @@ export default async function DriverLayout({
         <span className="font-semibold text-slate-800 text-sm truncate">
           {church?.name ?? "Steward · Table"}
         </span>
-        <a
-          href="/auth/signout?callbackUrl=/auth/sign-in"
-          className="text-xs text-slate-500 hover:text-slate-700 underline-offset-2 hover:underline"
-        >
-          Sign out
-        </a>
+        <div className="flex shrink-0 gap-4 text-xs text-slate-500">
+          <Link href="/profile" className="hover:text-slate-700 underline-offset-2 hover:underline">
+            Profile
+          </Link>
+          <a
+            href="/auth/signout?callbackUrl=/auth/sign-in"
+            className="hover:text-slate-700 underline-offset-2 hover:underline"
+          >
+            Sign out
+          </a>
+        </div>
       </header>
       <main className="flex-1">{children}</main>
     </div>

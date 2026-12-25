@@ -47,6 +47,7 @@ export const PARENT_SCOPED_MODELS = new Set([
   "itemmodifiergroup",
   "itemphoto",
   "modifieroption",
+  "notificationread",
   "orderevent",
   "orderitem",
   "payment",

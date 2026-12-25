@@ -195,7 +195,7 @@ export function KitchenDisplay({ slug, kitchenName, timeZone }: KitchenDisplayPr
   const totalVisible = orders.length + canceledList.length;
 
   return (
-    <div className="flex flex-col h-screen bg-slate-950 overflow-hidden">
+    <div className="flex flex-col h-full bg-slate-950 overflow-hidden">
       {kitchenError && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg bg-red-900/90 px-4 py-2.5 text-sm text-red-100 shadow-xl">
           <AlertTriangle className="h-4 w-4 shrink-0" />

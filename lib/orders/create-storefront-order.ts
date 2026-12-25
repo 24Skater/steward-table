@@ -1,9 +1,12 @@
 import { db } from "@/lib/db";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { mayMessageGuest } from "@/lib/notifications/guest-limits";
+import { churchPayments } from "@/lib/orders/church-payments";
 import { effectQueue, quietQueue } from "@/lib/orders/effect-queue";
 import { orderContact } from "@/lib/orders/order-contact";
+import { takesAtCounter } from "@/lib/orders/payment-methods";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
+import { isUniqueViolation, placedBefore } from "@/lib/orders/placed-before";
 import { priceLines } from "@/lib/orders/price-lines";
 import { type Refusal, checkShopperOrder } from "@/lib/orders/shopper-order";
 import { InvalidTransitionError, transition } from "@/lib/orders/transitions";
@@ -66,16 +69,14 @@ export type CreateOrderResult =
   | Refusal;
 
 export async function createStorefrontOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
-  // 1. Idempotency pre-check
-  if (params.clientRequestId) {
-    const existing = await db.order.findFirst({
-      where: { churchId: params.churchId, clientRequestId: params.clientRequestId },
-      select: { id: true, number: true },
-    });
-    if (existing) {
-      return { ok: true, orderId: existing.id, orderNumber: existing.number, deduplicated: true };
-    }
-  }
+  // 1. Idempotency: a repeat gets the first copy's order, before and after any refusal
+  // that the first copy itself may have caused (the last pickup place).
+  const repeat = async () => {
+    const earlier = await placedBefore(params.churchId, params.clientRequestId);
+    return earlier && answerRepeat(params, earlier);
+  };
+  const earlier = await repeat();
+  if (earlier) return earlier;
 
   // 2. Catalog validation
   const firstCatalogId = params.items[0]?.catalogId;
@@ -112,7 +113,7 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   }
 
   const checked = await checkedLines(params);
-  if (!checked.ok) return checked;
+  if (!checked.ok) return (await repeat()) ?? checked;
   const { lines, zone } = checked;
 
   // 4. Customer find-or-create (verbatim from storefront route)
@@ -164,6 +165,8 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         takenByName: params.takenByName ?? null,
         clientRequestId: params.clientRequestId ?? null,
         receiptLanguageVersion: 1,
+        // In the same write as the order, so that neither is ever saved without the other.
+        ...deliveryOf(params, zone?.id ?? null),
         items: {
           create: lines.map(({ modifiers, total, ...line }) => ({
             ...line,
@@ -194,47 +197,35 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
         ? await createInSlot(params.churchId, params.fulfillment, scheduledFor, save)
         : await save(db);
   } catch (err) {
-    // 8. Unique-violation race on clientRequestId — re-fetch the winner.
-    // Only handle P2002 (unique constraint violation); any other error must propagate.
-    // Check both the Prisma error code and the message-based idiom used elsewhere in
-    // this repo (app/(dashboard)/kitchens/actions.ts) since $extends can rewrap errors.
-    const isUniqueViolation =
-      (err as { code?: string })?.code === "P2002" ||
-      (err instanceof Error && err.message.includes("P2002"));
-    if (params.clientRequestId && isUniqueViolation) {
-      const dedup = await db.order.findFirst({
-        where: { churchId: params.churchId, clientRequestId: params.clientRequestId },
-        select: { id: true, number: true },
-      });
-      if (dedup) {
-        return { ok: true, orderId: dedup.id, orderNumber: dedup.number, deduplicated: true };
-      }
-    }
+    // 8. Two copies at once: the unique clientRequestId lets one in.
+    const winner = isUniqueViolation(err) ? await repeat() : null;
+    if (winner) return winner;
     throw err;
   }
-  if (!order) return SLOT_FILLED;
+  if (!order) return (await repeat()) ?? SLOT_FILLED;
 
-  // 9. Create DeliveryInfo for delivery orders
-  if (params.fulfillment === "DELIVERY" && params.deliveryAddress) {
-    await db.deliveryInfo.create({
-      data: {
-        orderId: order.id,
-        zoneId: zone?.id ?? null,
-        recipientName: params.customerName.trim(),
-        phone: params.phone ?? "",
-        line1: params.deliveryAddress.line1,
-        city: params.deliveryAddress.city,
-        region: params.deliveryAddress.region,
-        postalCode: params.deliveryAddress.postalCode,
-        country: params.deliveryAddress.country,
-      },
-    });
-  }
+  // 9. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
+  await submit(params, order.id);
 
-  // 10. Transition DRAFT → SUBMITTED to fire side effects (email, SMS, inventory)
+  return { ok: true, orderId: order.id, orderNumber: order.number, deduplicated: false };
+}
+
+function deliveryOf(params: CreateOrderParams, zoneId: string | null) {
+  const address = params.fulfillment === "DELIVERY" ? params.deliveryAddress : null;
+  if (!address) return {};
+  const { line1, city, region, postalCode, country } = address;
+  const recipient = { recipientName: params.customerName.trim(), phone: params.phone ?? "" };
+  return {
+    deliveryInfo: {
+      create: { zoneId, ...recipient, line1, city, region, postalCode, country },
+    },
+  };
+}
+
+async function submit(params: CreateOrderParams, orderId: string): Promise<void> {
   const quiet = params.headers && !(await mayMessageGuest(params.headers, params.churchId, params));
   try {
-    await transition(order.id, "SUBMITTED", {
+    await transition(orderId, "SUBMITTED", {
       actorId: params.takenById ?? undefined,
       queue: quiet ? quietQueue : effectQueue,
     });
@@ -242,14 +233,36 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
     // Staff canceled it in the moment since it was saved; the order page says so.
     if (!(err instanceof InvalidTransitionError)) throw err;
   }
+}
 
-  // 11. Return success
-  return { ok: true, orderId: order.id, orderNumber: order.number, deduplicated: false };
+/** What a repeat is told. An order left half-placed is sent on first. */
+async function answerRepeat(
+  params: CreateOrderParams,
+  earlier: NonNullable<Awaited<ReturnType<typeof placedBefore>>>,
+): Promise<CreateOrderResult> {
+  const refuse = (error: string) => ({ ok: false as const, status: 409, error });
+  if (earlier.status === "CANCELED") {
+    return refuse("That order was canceled. Reload the page and order again.");
+  }
+  if (earlier.status === "DRAFT") {
+    if (earlier.byCard) {
+      return refuse("That order was not paid by card. Reload the page and order again.");
+    }
+    // Two copies here at once: one makes the move and the other finds it made.
+    await submit(params, earlier.id);
+  }
+  return { ok: true, orderId: earlier.id, orderNumber: earlier.number, deduplicated: true };
 }
 
 /** Guests are held to the menu's rules; staff and volunteers sell as they always have. */
 async function checkedLines(params: CreateOrderParams) {
   if (params.channel === "ONLINE") {
+    // Nothing due needs no way of paying; the price check below holds the total to it.
+    const due = params.expectedTotal !== 0;
+    if (due && !takesAtCounter(params.paymentMethod, await churchPayments(params.churchId))) {
+      const error = "That way of paying is not offered. Reload the page and choose another.";
+      return { ok: false as const, status: 422, error };
+    }
     return checkShopperOrder({ id: params.churchId, currency: params.currency }, params);
   }
   const lines = await priceLines(params.churchId, params.items, { openOnly: true });

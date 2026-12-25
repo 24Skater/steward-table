@@ -97,7 +97,13 @@ export function InventoryPage({ churchId, initialItems }: InventoryPageProps) {
     setStocktakeSaving(true);
     setStocktakeError(null);
 
-    const updates = Object.entries(stocktakeCounts);
+    // Only what was changed here: an untouched count would undo sales made meanwhile.
+    const changed = new Map(
+      items
+        .filter((item) => (stocktakeCounts[item.id] ?? item.quantityOnHand) !== item.quantityOnHand)
+        .map((item) => [item.id, stocktakeCounts[item.id] as number]),
+    );
+    const updates = [...changed];
     const results = await Promise.allSettled(
       updates.map(async ([id, qty]) => {
         const res = await fetch(`/api/inventory/${id}`, {
@@ -119,9 +125,7 @@ export function InventoryPage({ churchId, initialItems }: InventoryPageProps) {
 
     setItems((prev) =>
       prev.map((item) =>
-        stocktakeCounts[item.id] !== undefined
-          ? { ...item, quantityOnHand: stocktakeCounts[item.id] ?? item.quantityOnHand }
-          : item,
+        changed.has(item.id) ? { ...item, quantityOnHand: changed.get(item.id) as number } : item,
       ),
     );
     setStocktakeMode(false);
@@ -236,6 +240,7 @@ export function InventoryPage({ churchId, initialItems }: InventoryPageProps) {
                       <td className="px-4 py-2.5">
                         <input
                           ref={idx === 0 ? firstInputRef : undefined}
+                          aria-label={`Count of ${item.itemName}`}
                           type="number"
                           min={0}
                           step={1}
