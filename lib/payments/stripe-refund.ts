@@ -77,9 +77,16 @@ export async function refundCapturedPayment(orderId: string): Promise<void> {
       if (known.status === "FAILED") await leaveToStaff(tx, payment.id);
       return false;
     }
+    // A dashboard refund can fail while this one is under way, and then not all has gone back.
+    const rows = refund
+      ? await tx.refund.findMany({ where: { orderId }, select: { status: true, amount: true } })
+      : [];
+    const back = rows.reduce((sum, r) => sum + (r.status === "FAILED" ? 0 : r.amount), 0);
+    const short =
+      !!refund && rows.some((r) => r.status === "FAILED") && back + refund.amount < payment.amount;
     const { count } = await tx.payment.updateMany({
       where: { id: payment.id, status: "CAPTURED" },
-      data: { status: "REFUNDED" },
+      data: { status: short ? "PARTIALLY_REFUNDED" : "REFUNDED" },
     });
     // Another refund failing meanwhile moves the payment on; this one still went out.
     if (count === 0 && !refund) return false;

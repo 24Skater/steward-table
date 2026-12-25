@@ -264,6 +264,23 @@ describe.skipIf(!process.env.DATABASE_URL)("a refund that Stripe later fails", (
     expect(sendOrderNotification).toHaveBeenCalledWith(orderId, "PAYMENT_REFUNDED");
   });
 
+  it("leaves a piece to be sent again when it fails while the rest is being refunded", async () => {
+    // 2.00 was refunded in Stripe's dashboard and never written down here.
+    const { orderId, intent } = await paid("CANCELED", "CAPTURED");
+    mocks.create.mockImplementation(async () => {
+      await failed(intent, `re_${run}_lost`, { amount: 200 });
+      return { id: `re_${run}_eight`, status: "succeeded", amount: 800 };
+    });
+
+    await refundCapturedPayment(orderId);
+
+    expect(await state(orderId)).toMatchObject({ payment: "PARTIALLY_REFUNDED" });
+    expect(await amounts(orderId)).toEqual([
+      ["FAILED", 200],
+      ["COMPLETED", 800],
+    ]);
+  });
+
   it("writes the automatic refund down once when two copies of it run together", async () => {
     const { orderId } = await paid("COMPLETED", "CAPTURED");
     mocks.create.mockResolvedValue({ id: `re_${run}_twice`, status: "succeeded", amount: 1000 });
