@@ -225,11 +225,12 @@ export default async function PrintReceiptPage({
           gap: 0.5rem;
         }
 
+        /* The name takes what it needs and wraps: the dots give way first. */
         .item-name-qty {
-          flex: 1;
+          flex: 0 1 auto;
+          min-width: 0;
           font-size: 0.82rem;
-          white-space: nowrap;
-          overflow: hidden;
+          overflow-wrap: anywhere;
         }
 
         .item-dots {
