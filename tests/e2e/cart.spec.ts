@@ -50,8 +50,12 @@ for (const width of [1280, 320]) {
     await drawer.getByRole("button", { name: "Proceed to checkout" }).click();
 
     await page.getByLabel("Name").fill("Guest Tester");
+    // Already chosen: checkout starts on a way to pay the church offers.
+    await expect(page.getByRole("button", { name: "Cash on pickup", pressed: true })).toBeVisible();
     await page.getByRole("button", { name: "Cash on pickup" }).click();
+    const sent = page.waitForRequest("**/api/storefront/orders");
     await page.getByRole("button", { name: /Place order/ }).click();
+    expect((await sent).postDataJSON().clientRequestId).toHaveLength(36);
 
     await expect(page).toHaveURL(/\/grace-fellowship\/order\/.+/);
     await expect(page.getByText("Order received").first()).toBeVisible();

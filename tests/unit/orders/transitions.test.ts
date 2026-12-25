@@ -164,7 +164,7 @@ describe("order state machine", () => {
       expect(enqueued).toContain("notify.staff_new_order");
     });
 
-    it("COMPLETED -> REFUNDED enqueues stripe.refund and inventory.restock", async () => {
+    it("COMPLETED -> REFUNDED refunds, and leaves the stock of food handed over", async () => {
       const { db } = await import("@/lib/db");
       vi.mocked(db.order.findUnique).mockResolvedValueOnce({
         id: "order-1",
@@ -181,7 +181,7 @@ describe("order state machine", () => {
 
       await transition("order-1", "REFUNDED", { queue });
       expect(enqueued).toContain("stripe.refund");
-      expect(enqueued).toContain("inventory.restock");
+      expect(enqueued).not.toContain("inventory.restock");
     });
   });
 

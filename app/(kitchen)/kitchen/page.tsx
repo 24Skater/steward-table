@@ -12,7 +12,7 @@ export default async function KitchenPickerPage() {
   });
 
   return (
-    <main className="min-h-screen bg-slate-950 p-8">
+    <main className="min-h-full bg-slate-950 p-8">
       <h1 className="text-2xl font-semibold text-white mb-6">Select a kitchen</h1>
       {kitchens.length === 0 ? (
         <p className="text-slate-400">No kitchens configured yet. Ask an admin to set one up.</p>

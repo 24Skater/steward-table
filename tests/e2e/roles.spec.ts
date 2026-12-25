@@ -103,3 +103,22 @@ test("an owner is offered everything", async ({ page }) => {
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("option", { name: "Church Settings" })).toBeVisible();
 });
+
+test("a cook can sign out from a kitchen screen", async ({ page }) => {
+  test.slow();
+  await signIn(page, "COOK");
+  await expect(page).toHaveURL(/\/kitchen$/);
+  await page.locator('main a[href^="/kitchen/"]').first().click();
+  await expect(page.getByRole("link", { name: "Profile" })).toBeVisible();
+  // The board keeps to the screen under the new bar.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollHeight - window.innerHeight,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.getByRole("link", { name: "Sign out" }).click();
+  // Auth.js asks once more before it ends the session.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/sign-in/);
+  await page.goto("/kitchen");
+  await expect(page).toHaveURL(/sign-in/);
+});

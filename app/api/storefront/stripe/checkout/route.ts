@@ -1,16 +1,21 @@
 import { db } from "@/lib/db";
 import { orderInputError } from "@/lib/orders/check-input";
+import { createStorefrontOrder } from "@/lib/orders/create-storefront-order";
+import { quietQueue } from "@/lib/orders/effect-queue";
 import { setOrderPass } from "@/lib/orders/guest-pass";
 import { orderContact } from "@/lib/orders/order-contact";
+import { openPaymentPage } from "@/lib/orders/payment-page";
 import { SLOT_FILLED, createInSlot } from "@/lib/orders/pickup-time";
+import { isUniqueViolation, placedBefore } from "@/lib/orders/placed-before";
 import { checkShopperOrder } from "@/lib/orders/shopper-order";
+import { transition } from "@/lib/orders/transitions";
 import { addressFor, onOwnHost } from "@/lib/platform/church-host";
 import { getStripeForChurch, getStripeWebhookSecret } from "@/lib/stripe/client";
 import { instantOf } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 
 interface CartModifierPayload {
   groupName: string;
@@ -50,6 +55,128 @@ interface CheckoutRequestBody {
   expectedTotal?: number;
   deliveryAddress?: DeliveryAddressPayload | null;
   items: CartItemPayload[];
+  clientRequestId?: string | null;
+}
+
+async function freeOrder(
+  req: NextRequest,
+  church: { id: string; currency: string },
+  body: CheckoutRequestBody,
+) {
+  // Field by field: who took an order, and whether cash was taken, are not the guest's to say.
+  const result = await createStorefrontOrder({
+    churchId: church.id,
+    currency: church.currency,
+    customerName: body.customerName,
+    phone: body.phone,
+    email: body.email,
+    notes: body.notes,
+    fulfillment: body.fulfillment ?? "PICKUP",
+    scheduledFor: body.scheduledFor,
+    smsOptIn: body.smsOptIn,
+    tip: body.tip,
+    expectedTotal: body.expectedTotal,
+    zoneId: body.zoneId,
+    deliveryAddress: body.deliveryAddress,
+    items: body.items,
+    clientRequestId: body.clientRequestId,
+    channel: "ONLINE",
+    headers: req.headers,
+  });
+  if (!result.ok) {
+    const { ok, status, ...why } = result;
+    return NextResponse.json(why, { status });
+  }
+  return orderPlaced(result.orderId, body);
+}
+
+/** With these Stripe has surely made no payment page for the order. */
+const MADE_NO_PAGE = new Set([
+  "StripeInvalidRequestError",
+  "StripeAuthenticationError",
+  "StripePermissionError",
+]);
+
+/** Cancels a draft nobody can pay for, so that it does not hold its pickup time. */
+async function giveUp(orderId: string, churchId: string) {
+  try {
+    // An earlier try may have opened a page, which can still be paid.
+    const payments = await db.payment.findMany({
+      where: { orderId, order: { churchId } },
+      select: { metadata: true },
+    });
+    if (payments.some((p) => (p.metadata as { checkoutSessionId?: string })?.checkoutSessionId)) {
+      return;
+    }
+    // The guest was never told of this order, so hears nothing of its end.
+    await transition(orderId, "CANCELED", {
+      reason: "Stripe would not open a payment page",
+      onlyFrom: ["DRAFT"],
+      queue: quietQueue,
+    });
+  } catch (err) {
+    console.error("[stripe-checkout] could not give up the order", { orderId, churchId, err });
+  }
+}
+
+async function pageRefused(err: Stripe.errors.StripeError, orderId: string, churchId: string) {
+  const answer = (error: string, status = 409) => NextResponse.json({ error }, { status });
+  // Not the message: it can quote what the guest typed.
+  const { type, code, param, requestId } = err;
+  const what = { orderId, churchId, type, code, param, requestId };
+  console.error("[stripe-checkout] payment page refused", what);
+  // Another copy of this request is making the page now.
+  if (code === "idempotency_key_in_use") {
+    return answer("Your payment page is opening. Try again in a moment.");
+  }
+  if (MADE_NO_PAGE.has(type)) await giveUp(orderId, churchId);
+  if (param === "customer_email") return answer("Check your email address and try again.", 400);
+  // Stripe answers this key the same way for a day, and a late retry asks for an
+  // expiry it no longer allows: only a new order gets past either.
+  return answer("Reload the page and order again.");
+}
+
+/** Sends the guest to pay, with the pass that lets this browser see the order. */
+async function payAt(stripe: Stripe, orderId: string, churchId: string, body: CheckoutRequestBody) {
+  const { churchSlug, email } = body;
+  let page: Stripe.Checkout.Session;
+  try {
+    page = await openPaymentPage(stripe, { orderId, churchId, churchSlug, email });
+  } catch (err) {
+    if (!(err instanceof Stripe.errors.StripeError)) throw err;
+    return pageRefused(err, orderId, churchId);
+  }
+  const res = NextResponse.json({ sessionId: page.id, url: page.url }, { status: 200 });
+  setOrderPass(res, orderId);
+  return res;
+}
+
+function orderPlaced(orderId: string, body: CheckoutRequestBody) {
+  const base = addressFor(body.churchSlug, process.env.NEXTAUTH_URL ?? "");
+  const url = `${base}/${body.churchSlug}/checkout/success?orderId=${orderId}`;
+  const res = NextResponse.json({ url }, { status: 200 });
+  setOrderPass(res, orderId);
+  return res;
+}
+
+/** The answer to a request that already saved its order, or null for a new one. */
+async function repeated(
+  req: NextRequest,
+  stripe: Stripe,
+  church: { id: string; currency: string },
+  body: CheckoutRequestBody,
+) {
+  const order = await placedBefore(church.id, body.clientRequestId);
+  if (!order) return null;
+  if (order.status === "DRAFT") {
+    // Not a card order: a free one, left half-placed, which this finishes.
+    return order.byCard ? payAt(stripe, order.id, church.id, body) : freeOrder(req, church, body);
+  }
+  if (order.status !== "CANCELED") return orderPlaced(order.id, body);
+  return NextResponse.json(
+    { error: "That checkout has ended. Reload the page and order again." },
+    { status: 409 },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -108,6 +235,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const earlier = await repeated(req, stripe, church, body);
+  if (earlier) return earlier;
+
   // Validate catalog belongs to church
   const firstCatalogId = items[0]?.catalogId;
   if (!firstCatalogId) {
@@ -127,10 +257,15 @@ export async function POST(req: NextRequest) {
     { ...body, fulfillment: fulfillmentType },
   );
   if (!checked.ok) {
+    // A copy sent at the same moment may have taken the last pickup place.
+    const twin = await repeated(req, stripe, church, body);
+    if (twin) return twin;
     const { ok, status, ...why } = checked;
     return NextResponse.json(why, { status });
   }
   const { lines, zone, deliveryFee: deliveryFeeCents, tip: tipAmount } = checked;
+  // Stripe takes no payment of nothing: a free order is placed like any other.
+  if (body.expectedTotal === 0) return freeOrder(req, church, body);
 
   // Find or create guest customer
   const phoneNormalized = phone?.replace(/\D/g, "") || null;
@@ -225,7 +360,24 @@ export async function POST(req: NextRequest) {
         total: orderTotal,
         notes: notes ?? null,
         scheduledFor: scheduledAt,
+        clientRequestId: body.clientRequestId || null,
         receiptLanguageVersion: 1,
+        // In the same write as the order, so that neither is ever saved without the other.
+        ...(fulfillmentType === "DELIVERY" &&
+          deliveryAddress && {
+            deliveryInfo: {
+              create: {
+                zoneId: zone?.id ?? null,
+                recipientName: customerName.trim(),
+                phone: phone ?? "",
+                line1: deliveryAddress.line1,
+                city: deliveryAddress.city,
+                region: deliveryAddress.region,
+                postalCode: deliveryAddress.postalCode,
+                country: deliveryAddress.country,
+              },
+            },
+          }),
         items: {
           create: lines.map(({ modifiers, total, ...line }) => ({
             ...line,
@@ -247,83 +399,18 @@ export async function POST(req: NextRequest) {
       },
       select: { id: true, number: true },
     });
-  const order = await createInSlot(church.id as string, fulfillmentType, scheduledAt, save);
+  let order: { id: string; number: number } | null = null;
+  try {
+    order = await createInSlot(church.id as string, fulfillmentType, scheduledAt, save);
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+  }
   if (!order) {
+    const twin = await repeated(req, stripe, church, body);
+    if (twin) return twin;
     const { ok, status, ...why } = SLOT_FILLED;
     return NextResponse.json(why, { status });
   }
 
-  // Create DeliveryInfo for delivery orders
-  if (fulfillmentType === "DELIVERY" && deliveryAddress) {
-    await db.deliveryInfo.create({
-      data: {
-        orderId: order.id,
-        zoneId: zone?.id ?? null,
-        recipientName: customerName.trim(),
-        phone: phone ?? "",
-        line1: deliveryAddress.line1,
-        city: deliveryAddress.city,
-        region: deliveryAddress.region,
-        postalCode: deliveryAddress.postalCode,
-        country: deliveryAddress.country,
-      },
-    });
-  }
-
-  const orderId = order.id;
-  const baseUrl = addressFor(churchSlug, process.env.NEXTAUTH_URL ?? "");
-
-  // Build Stripe line items
-  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = lines.map((line) => ({
-    price_data: {
-      currency: (church.currency as string).toLowerCase(),
-      product_data: { name: line.itemName },
-      unit_amount: line.unitPrice,
-    },
-    quantity: line.quantity,
-  }));
-
-  // Add delivery fee as a separate line item if applicable
-  if (deliveryFeeCents > 0) {
-    lineItems.push({
-      price_data: {
-        currency: (church.currency as string).toLowerCase(),
-        product_data: { name: "Delivery fee" },
-        unit_amount: deliveryFeeCents,
-      },
-      quantity: 1,
-    });
-  }
-
-  // Add tip as a separate line item if applicable
-  if (tipAmount > 0) {
-    lineItems.push({
-      price_data: {
-        currency: (church.currency as string).toLowerCase(),
-        product_data: { name: "Tip" },
-        unit_amount: tipAmount,
-      },
-      quantity: 1,
-    });
-  }
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "payment",
-    payment_method_types: ["card"],
-    line_items: lineItems,
-    metadata: { orderId, churchId: church.id as string },
-    ...(emailNormalized ? { customer_email: email?.trim() } : {}),
-    success_url: `${baseUrl}/${churchSlug}/checkout/success?session_id={CHECKOUT_SESSION_ID}&orderId=${orderId}`,
-    cancel_url: `${baseUrl}/${churchSlug}/checkout/cancel?orderId=${orderId}`,
-  });
-
-  // Kept so that canceling the order can close this payment page.
-  await db.payment.updateMany({
-    where: { orderId },
-    data: { metadata: { ...contact, checkoutSessionId: session.id } },
-  });
-
-  const res = NextResponse.json({ sessionId: session.id, url: session.url }, { status: 200 });
-  setOrderPass(res, orderId);
-  return res;
+  return payAt(stripe, order.id, church.id as string, body);
 }

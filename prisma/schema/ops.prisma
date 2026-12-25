@@ -88,8 +88,24 @@ model Notification {
 
   createdAt DateTime @default(now())
 
-  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  church Church             @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  reads  NotificationRead[]
 
   @@index([churchId, userId, readAt])
   @@map("notifications")
+}
+
+/// One person's "read". `Notification.readAt` is what was read for everybody,
+/// before reads were kept by person.
+model NotificationRead {
+  notificationId String
+  userId         String
+  readAt         DateTime @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+  @@map("notification_reads")
 }

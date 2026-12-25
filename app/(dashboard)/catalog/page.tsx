@@ -52,7 +52,11 @@ export default async function CatalogPage() {
 
   return (
     <main className="p-6 space-y-6">
-      <CatalogList initialCatalogs={catalogs} churchId={membership.churchId} />
+      <CatalogList
+        initialCatalogs={catalogs}
+        churchId={membership.churchId}
+        roles={membership.roles}
+      />
     </main>
   );
 }

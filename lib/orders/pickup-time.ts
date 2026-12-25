@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { BAD_TIME, churchDay, instantOf, isTimeValue, wallTime } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
+import type { Prisma } from "@prisma/client";
 
 export function pickupSettings(brandTokens: unknown) {
   const tokens =
@@ -50,10 +51,29 @@ async function settingsOf(churchId: string) {
   return pickupSettings(settings?.brandTokens);
 }
 
+/** How long a card payment page stays open; Stripe wants at least 30 minutes. */
+export const PAYMENT_PAGE_MINUTES = 40;
+const LATE_NOTICE_MINUTES = 5;
+
+/**
+ * The orders that hold a pickup place. A card checkout walked away from stops holding
+ * one once its payment page has expired, whether or not Stripe says so. A payment
+ * that was made in time and is reported late still confirms the order.
+ */
+export function holdingAPlace(): Prisma.OrderWhereInput {
+  const age = (PAYMENT_PAGE_MINUTES + LATE_NOTICE_MINUTES) * 60_000;
+  return {
+    status: { notIn: ["CANCELED", "REFUNDED"] },
+    NOT: {
+      status: "DRAFT",
+      createdAt: { lt: new Date(Date.now() - age) },
+      payments: { some: { method: "STRIPE_CARD", status: { not: "CAPTURED" } } },
+    },
+  };
+}
+
 const takenAt = (client: Pick<typeof db, "order">, churchId: string, time: Date) =>
-  client.order.count({
-    where: { churchId, scheduledFor: time, status: { notIn: ["CANCELED", "REFUNDED"] } },
-  });
+  client.order.count({ where: { churchId, scheduledFor: time, ...holdingAPlace() } });
 
 const FULL = "That pickup time is full. Choose another time.";
 

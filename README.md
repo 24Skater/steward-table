@@ -141,6 +141,29 @@ docker run --rm -e DATABASE_URL="postgresql://..." ghcr.io/24skater/steward-tabl
 
 **Upgrading.**
 
+- **Ways of paying you switched off are now refused**, not only hidden. With cash off,
+  an order sent to the order API needs `paymentMethod` (`zelle`), or is refused.
+- **A card payment page now closes after 40 minutes**, and an unpaid card checkout
+  stops holding its pickup time soon after. Keep the server's clock right:
+  with one more than 10 minutes slow, no card payment page can be opened. When Stripe refuses to open
+  a page, a revoked key for one, the order is canceled and its time freed. A checkout started before upgrading can
+  still be paid for a day, so its time may by then have been given to another guest.
+- **Notices are read by each person on their own**, and only staff and administrators
+  are told of a failed refund. This adds one table, with the usual migrations.
+- **A stocktake saves only the counts you change.** A count you type replaces what is
+  there, including sales made while you were counting.
+- **Stock counts now move.** Earlier versions never took stock off when an order was
+  placed. Now they do, and an order canceled or refunded before the kitchen started it
+  gives back what it took. Once it is in the kitchen nothing goes back: correct the
+  count by hand for goods that were not opened.
+  Orders placed before upgrading took nothing and give nothing back, so **count your
+  stock after upgrading**, leaving out what those orders still need. A count never
+  goes below zero and nothing stops being sold when it gets there: mark the item as
+  sold out yourself. You will get a notice when an item drops to its low stock level.
+  Orders move the count of an item that is itself on a catalog; an item added on the
+  Inventory page is new, and is not on one.
+  Stock is taken just after an order is saved: if the server stops in between, that
+  order takes nothing, so count now and then.
 - **Before upgrading, check your church's time zone** in Settings. Pickup times,
   tickets, emails, reports and exports now use it; earlier versions used the server's
   clock, so a wrong zone did no harm. A church that never chose one may be set to

@@ -119,7 +119,7 @@ export default async function KitchenPrintPage() {
         }
       `}</style>
 
-      <div className="min-h-screen p-6 font-sans">
+      <div className="min-h-full p-6 font-sans">
         {/* Print header */}
         <header className="flex items-center justify-between mb-6 pb-4 border-b-2 border-gray-300">
           <div>

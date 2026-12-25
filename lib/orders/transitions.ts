@@ -126,6 +126,7 @@ function getSideEffects(from: OrderStatus, to: OrderStatus, orderId: string): Si
     case "SUBMITTED->CONFIRMED":
       return [key("notify.customer_order_status"), key("inventory.confirm")];
 
+    // Stock goes back only while the kitchen has not started.
     case "SUBMITTED->CANCELED":
     case "CONFIRMED->CANCELED":
     case "IN_KITCHEN->CANCELED":
@@ -134,7 +135,7 @@ function getSideEffects(from: OrderStatus, to: OrderStatus, orderId: string): Si
     case "OUT_FOR_DELIVERY->CANCELED":
       return [
         key("email.order_canceled"),
-        key("inventory.restock"),
+        ...(from === "SUBMITTED" || from === "CONFIRMED" ? [key("inventory.restock")] : []),
         key("notify.customer_order_status"),
         // stripe.refund only if payment was captured — handled by queue consumer
         key("stripe.refund"),
@@ -164,7 +165,11 @@ function getSideEffects(from: OrderStatus, to: OrderStatus, orderId: string): Si
     case "AWAITING_PICKUP->REFUNDED":
     case "OUT_FOR_DELIVERY->REFUNDED":
     case "COMPLETED->REFUNDED":
-      return [key("stripe.refund"), key("inventory.restock"), key("notify.customer_order_status")];
+      return [
+        key("stripe.refund"),
+        ...(from === "CONFIRMED" ? [key("inventory.restock")] : []),
+        key("notify.customer_order_status"),
+      ];
 
     default:
       return [];
