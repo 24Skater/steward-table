@@ -5,7 +5,7 @@ import { POST as stripeCheckout } from "@/app/api/storefront/stripe/checkout/rou
 import { POST as stripeWebhook } from "@/app/api/webhooks/stripe/route";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Church, cleanUp, makeChurch, params, post, raw } from "./two-churches";
+import { type Church, cleanUp, makeChurch, makeUser, params, post, raw } from "./two-churches";
 
 const mocks = vi.hoisted(() => ({ session: null as unknown, checkout: vi.fn(), event: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: async () => mocks.session }));
@@ -200,6 +200,24 @@ describe.skipIf(!process.env.DATABASE_URL)("card payments", () => {
     expect(await noonFree()).toBe(false);
     await raw.payment.updateMany({ where: { orderId: order.id }, data: { status: "PENDING" } });
     expect((await checkout(sent)).status).toBe(200);
+  });
+
+  it("takes nothing about who took or paid for a free order from the guest", async () => {
+    const free = await makeChurch();
+    await raw.item.update({ where: { id: free.itemId }, data: { defaultPrice: 0 } });
+    const somebody = await makeUser("somebody");
+    const items = [line({ itemId: free.itemId, catalogId: free.catalogId, basePrice: 0 })];
+    const forged = { takenById: somebody.id, takenByName: "Pastor", markPaidCash: true };
+
+    const res = await checkout(cart({ churchSlug: free.slug, items, expectedTotal: 0, ...forged }));
+
+    expect(res.status).toBe(200);
+    const order = await raw.order.findFirstOrThrow({
+      where: { churchId: free.churchId },
+      include: { payments: true },
+    });
+    expect(order).toMatchObject({ takenById: null, takenByName: null });
+    expect(order.payments[0]?.status).toBe("PENDING");
   });
 
   it.each(["PICKUP", "DINE_IN"])("charges no delivery fee for %s", async (fulfillment) => {

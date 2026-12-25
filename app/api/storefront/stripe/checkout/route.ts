@@ -61,11 +61,23 @@ async function freeOrder(
   church: { id: string; currency: string },
   body: CheckoutRequestBody,
 ) {
+  // Field by field: who took an order, and whether cash was taken, are not the guest's to say.
   const result = await createStorefrontOrder({
-    ...body,
     churchId: church.id,
     currency: church.currency,
+    customerName: body.customerName,
+    phone: body.phone,
+    email: body.email,
+    notes: body.notes,
     fulfillment: body.fulfillment ?? "PICKUP",
+    scheduledFor: body.scheduledFor,
+    smsOptIn: body.smsOptIn,
+    tip: body.tip,
+    expectedTotal: body.expectedTotal,
+    zoneId: body.zoneId,
+    deliveryAddress: body.deliveryAddress,
+    items: body.items,
+    clientRequestId: body.clientRequestId,
     channel: "ONLINE",
     headers: req.headers,
   });
