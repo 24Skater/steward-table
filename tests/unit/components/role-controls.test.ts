@@ -100,3 +100,15 @@ it("lets only administrators change or remove a catalog", () => {
     expect(catalogList(["ADMIN"])).toContain(control);
   }
 });
+
+it("shows a sale's times on the church's clock", () => {
+  const html = renderToStaticMarkup(
+    createElement(CatalogList, {
+      initialCatalogs: [{ ...catalog, closesAt: new Date("2030-06-01T09:00:00Z") }],
+      churchId: "church",
+      roles: ["ADMIN"],
+      timeZone: "Asia/Tokyo",
+    }),
+  );
+  expect(html).toContain("6/1/30, 6:00 PM");
+});

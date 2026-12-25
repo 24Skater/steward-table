@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { membershipFor } from "@/lib/platform/church-access";
 import { can } from "@/lib/rbac/can";
+import { BAD_TIME, instantOf, isTimeValue } from "@/lib/time/church-time";
+import { churchZone } from "@/lib/time/church-zone";
 import type { Prisma } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -54,6 +56,13 @@ export async function PATCH(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // The sale's times are the church's own clock, unless they say their offset.
+  const times = [body?.opensAt, body?.closesAt].filter(Boolean) as string[];
+  if (!times.every(isTimeValue)) {
+    return NextResponse.json({ error: BAD_TIME }, { status: 400 });
+  }
+  const zone = await churchZone(catalog.churchId);
+
   const updated = await db.catalog.update({
     where: { id: catalogId, churchId: catalog.churchId },
     data: {
@@ -63,10 +72,10 @@ export async function PATCH(
         translations: body.translations as Prisma.InputJsonValue,
       }),
       ...(body?.opensAt !== undefined && {
-        opensAt: body.opensAt ? new Date(body.opensAt) : null,
+        opensAt: body.opensAt ? instantOf(body.opensAt, zone) : null,
       }),
       ...(body?.closesAt !== undefined && {
-        closesAt: body.closesAt ? new Date(body.closesAt) : null,
+        closesAt: body.closesAt ? instantOf(body.closesAt, zone) : null,
       }),
     },
   });
