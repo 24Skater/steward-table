@@ -85,8 +85,16 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
       ? (church.settings.brandTokens as Record<string, unknown>)
       : {};
 
+  // Guests can list these too; the page shows the fee before an order is saved.
+  const zones = await db.deliveryZone.findMany({
+    where: { churchId: link.churchId },
+    orderBy: { name: "asc" },
+    select: { name: true, postalCodes: true, feeCents: true },
+  });
+
   return NextResponse.json({
     ...rest,
+    zones,
     church: { name: church.name, currency: church.currency, accentColor: church.accentColor },
     deliveryEnabled: typeof tokens.deliveryEnabled === "boolean" ? tokens.deliveryEnabled : false,
   });

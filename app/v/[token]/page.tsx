@@ -11,6 +11,7 @@ interface VolunteerCatalogResponse {
   name: string;
   minItemsForDelivery: number | null;
   deliveryEnabled: boolean;
+  zones: QuickEntryCatalog["zones"];
   church: { name: string; currency: string; accentColor: string | null };
   items: Array<{
     priceOverride: number | null;
@@ -101,6 +102,7 @@ export default function VolunteerPage() {
     churchName: catalog.church.name,
     minItemsForDelivery: catalog.minItemsForDelivery,
     deliveryEnabled: catalog.deliveryEnabled,
+    zones: catalog.zones,
     items: catalog.items.map((ci) => ({
       itemId: ci.item.id,
       name: ci.item.name,

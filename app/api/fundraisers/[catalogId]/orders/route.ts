@@ -24,6 +24,7 @@ interface StaffOrderBody {
   deliveryAddress?: DeliveryAddressPayload | null;
   scheduledFor?: string | null;
   markPaidCash?: boolean;
+  waiveDeliveryFee?: boolean;
   clientRequestId: string;
   items: CartItemPayload[];
 }
@@ -115,6 +116,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     takenById: session.user.id,
     clientRequestId: body.clientRequestId,
     markPaidCash: body.markPaidCash,
+    waiveDeliveryFee: body.waiveDeliveryFee === true,
   });
 
   if (!orderResult.ok) {

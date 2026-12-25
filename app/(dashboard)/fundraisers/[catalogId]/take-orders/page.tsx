@@ -80,7 +80,14 @@ export default async function TakeOrdersPage({ params }: PageProps) {
   });
   if (!catalog) notFound();
 
+  const zones = await db.deliveryZone.findMany({
+    where: { churchId: membership.churchId },
+    orderBy: { name: "asc" },
+    select: { name: true, postalCodes: true, feeCents: true },
+  });
+
   const quickEntryCatalog: QuickEntryCatalog = {
+    zones,
     catalogId: catalog.id,
     catalogName: catalog.name,
     churchName: catalog.church.name,
@@ -106,6 +113,7 @@ export default async function TakeOrdersPage({ params }: PageProps) {
   return (
     <QuickEntry
       catalog={quickEntryCatalog}
+      mayWaiveFee
       endpoint={`/api/fundraisers/${catalog.id}/orders`}
       takerLabel={`as ${takerName}`}
     />

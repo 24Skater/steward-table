@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { serves } from "@/lib/delivery/serves";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { mayMessageGuest } from "@/lib/notifications/guest-limits";
 import { churchPayments } from "@/lib/orders/church-payments";
@@ -60,6 +61,8 @@ export interface CreateOrderParams {
   takenByName?: string | null;
   clientRequestId?: string | null;
   markPaidCash?: boolean;
+  /** Staff taking the order may leave the zone's delivery fee off. */
+  waiveDeliveryFee?: boolean;
   /** Given by callers the public can reach, whose messages are limited. */
   headers?: Headers;
 }
@@ -130,7 +133,8 @@ export async function createStorefrontOrder(params: CreateOrderParams): Promise<
   // 6. Totals and payment method resolution
   const subtotal = lines.reduce((sum, line) => sum + line.total, 0);
   const tipAmount = typeof params.tip === "number" && params.tip >= 0 ? Math.round(params.tip) : 0;
-  const deliveryFee = params.fulfillment === "DELIVERY" ? (zone?.feeCents ?? 0) : 0;
+  const charged = params.fulfillment === "DELIVERY" && !params.waiveDeliveryFee;
+  const deliveryFee = charged ? (zone?.feeCents ?? 0) : 0;
   const orderTotal = subtotal + deliveryFee + tipAmount;
 
   const resolvedPaymentMethod: PaymentMethod =
@@ -269,13 +273,18 @@ async function checkedLines(params: CreateOrderParams) {
   if (!Array.isArray(lines)) {
     return { ok: false as const, status: 400, error: lines.error };
   }
-  const zone = params.zoneId
-    ? await db.deliveryZone.findFirst({
-        where: { id: params.zoneId, churchId: params.churchId },
-        select: { id: true, feeCents: true },
-      })
-    : null;
-  return { ok: true as const, lines, zone };
+  return { ok: true as const, lines, zone: await zoneAtCounter(params) };
+}
+
+/** The zone named, or else the one serving the postcode, as at checkout. Staff are not held to one. */
+async function zoneAtCounter(params: CreateOrderParams) {
+  if (params.fulfillment !== "DELIVERY" && !params.zoneId) return null;
+  const zones = await db.deliveryZone.findMany({
+    where: { churchId: params.churchId },
+    orderBy: { name: "asc" },
+  });
+  const code = params.deliveryAddress?.postalCode ?? "";
+  return zones.find((z) => z.id === params.zoneId) ?? zones.find((z) => serves(z, code)) ?? null;
 }
 
 /**

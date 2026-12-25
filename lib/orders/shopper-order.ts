@@ -4,6 +4,7 @@
  */
 
 import { db } from "@/lib/db";
+import { serves } from "@/lib/delivery/serves";
 import { isDeliveryEligible } from "@/lib/fundraisers/delivery-eligibility";
 import { formatCurrency } from "@/lib/i18n/format-currency";
 import { fulfillmentOffered } from "@/lib/orders/fulfillment";
@@ -78,7 +79,7 @@ async function deliveryZone(
   if (!line1.trim() || !code) {
     return refuse("Enter your street address and postcode for delivery.");
   }
-  const serving = zones.filter((z) => z.postalCodes.some((p) => p.trim().toUpperCase() === code));
+  const serving = zones.filter((z) => serves(z, code));
   const zone = serving.find((z) => z.id === order.zoneId) ?? serving[0];
   if (!zone) {
     return refuse(`We do not deliver to postcode ${code}. Check it, or choose pickup.`);
