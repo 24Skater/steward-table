@@ -1,6 +1,7 @@
 "use client";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { refusal } from "@/lib/save";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -545,7 +546,11 @@ function StepPayment({
         </div>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
 
       <div className="flex justify-between pt-2">
         <button
@@ -678,8 +683,7 @@ export function NewOrderDialog({ open, onClose, churchId }: NewOrderDialogProps)
       });
 
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setSubmitError(data.error ?? "Failed to create order");
+        setSubmitError(await refusal("Could not create the order.", res));
         setSubmitting(false);
         return;
       }

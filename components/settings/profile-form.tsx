@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { refusal } from "@/lib/save";
 import { Check } from "lucide-react";
 import { useState } from "react";
 
@@ -94,8 +95,7 @@ export function ProfileForm({ user, membership, hasPassword = false }: ProfileFo
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Failed to change password");
+        throw new Error(await refusal("Could not change the password.", res));
       }
 
       setPwSaveState("saved");
@@ -126,8 +126,7 @@ export function ProfileForm({ user, membership, hasPassword = false }: ProfileFo
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Failed to save profile");
+        throw new Error(await refusal("Could not save your profile.", res));
       }
 
       setSaveState("saved");
@@ -191,7 +190,11 @@ export function ProfileForm({ user, membership, hasPassword = false }: ProfileFo
             />
           </div>
 
-          {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+          {errorMessage && (
+            <p role="alert" className="text-sm text-red-600">
+              {errorMessage}
+            </p>
+          )}
 
           <Button type="submit" disabled={saveState === "saving"}>
             {saveState === "saving" && "Saving..."}
@@ -254,7 +257,11 @@ export function ProfileForm({ user, membership, hasPassword = false }: ProfileFo
               />
             </div>
 
-            {pwError && <p className="text-sm text-red-600">{pwError}</p>}
+            {pwError && (
+              <p role="alert" className="text-sm text-red-600">
+                {pwError}
+              </p>
+            )}
 
             <Button type="submit" disabled={pwSaveState === "saving"} variant="outline">
               {pwSaveState === "saving" && "Saving..."}

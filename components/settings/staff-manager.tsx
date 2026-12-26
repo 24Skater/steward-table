@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { reasonFor, refusal } from "@/lib/save";
 import type { MembershipStatus, Role } from "@prisma/client";
 import { useState } from "react";
 
@@ -106,8 +107,8 @@ export function StaffManager({
         body: JSON.stringify({ membershipId, roles: editingRoles }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setRowErrors((prev) => ({ ...prev, [membershipId]: data.error ?? "Failed to save roles" }));
+        const why = await refusal("Could not save the roles.", res);
+        setRowErrors((prev) => ({ ...prev, [membershipId]: why }));
       } else {
         setLocalMemberships((prev) =>
           prev.map((m) => (m.id === membershipId ? { ...m, roles: editingRoles } : m)),
@@ -132,8 +133,8 @@ export function StaffManager({
         body: JSON.stringify({ membershipId: m.id, status: newStatus }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setRowErrors((prev) => ({ ...prev, [m.id]: data.error ?? "Failed to update status" }));
+        const why = await refusal("Could not change the status.", res);
+        setRowErrors((prev) => ({ ...prev, [m.id]: why }));
       } else {
         setLocalMemberships((prev) =>
           prev.map((mem) => (mem.id === m.id ? { ...mem, status: newStatus } : mem)),
@@ -162,7 +163,8 @@ export function StaffManager({
         error?: string;
       };
       if (!res.ok) {
-        setInviteMessage({ type: "error", text: data.error ?? "Failed to send invitation" });
+        const why = reasonFor(res.status, data.error);
+        setInviteMessage({ type: "error", text: `Could not send the invitation. ${why}` });
       } else {
         setInviteMessage({
           type: "success",
@@ -221,6 +223,7 @@ export function StaffManager({
           </form>
           {inviteMessage && (
             <p
+              role="alert"
               className={`mt-2 break-words text-sm [overflow-wrap:anywhere] ${
                 inviteMessage.type === "success" ? "text-green-700" : "text-red-600"
               }`}
@@ -404,7 +407,11 @@ export function StaffManager({
                           </Button>
                         </div>
                       )}
-                      {rowError && <p className="text-xs text-red-600 mt-1">{rowError}</p>}
+                      {rowError && (
+                        <p role="alert" className="text-xs text-red-600 mt-1">
+                          {rowError}
+                        </p>
+                      )}
                     </td>
                   )}
                 </tr>

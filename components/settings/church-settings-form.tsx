@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { tenantHost } from "@/lib/platform-domain";
+import { refusal } from "@/lib/save";
 import { Check } from "lucide-react";
 import { useState } from "react";
 
@@ -89,8 +90,7 @@ export function ChurchSettingsForm({
       });
 
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? "Failed to save settings");
+        throw new Error(await refusal("Could not save the settings.", res));
       }
 
       setSaveState("saved");
@@ -288,7 +288,11 @@ export function ChurchSettingsForm({
         <Switch id="sms-enabled" checked={smsEnabled} onCheckedChange={setSmsEnabled} />
       </div>
 
-      {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+      {errorMessage && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage}
+        </p>
+      )}
 
       <Button
         type="submit"
