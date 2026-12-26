@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { refusal } from "@/lib/save";
 import { Check } from "lucide-react";
 import { useState } from "react";
 
@@ -81,10 +82,7 @@ export function FulfillmentSettings({
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(
-          (data as { error?: string }).error ?? "Failed to save fulfillment settings",
-        );
+        throw new Error(await refusal("Could not save the fulfillment settings.", res));
       }
 
       setSaveState("saved");
@@ -246,7 +244,11 @@ export function FulfillmentSettings({
         />
       </div>
 
-      {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+      {errorMessage && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage}
+        </p>
+      )}
 
       <Button type="submit" disabled={saveState === "saving"}>
         {saveState === "saving" && "Saving..."}

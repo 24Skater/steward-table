@@ -1,5 +1,6 @@
 "use client";
 
+import { refusal } from "@/lib/save";
 import { useState } from "react";
 
 type ReceiptLanguage = "OFF" | "US_501C3" | "CUSTOM";
@@ -40,8 +41,8 @@ export function ReceiptSettingsForm({
       });
 
       if (!res.ok) {
-        const data = (await res.json()) as { error?: string };
-        setMessage({ type: "error", text: data.error ?? "Failed to save" });
+        const text = await refusal("Could not save the receipt settings.", res);
+        setMessage({ type: "error", text });
       } else {
         setMessage({ type: "success", text: "Receipt settings saved." });
       }
@@ -148,6 +149,7 @@ export function ReceiptSettingsForm({
 
       {message && (
         <p
+          role="alert"
           className={[
             "text-sm rounded-md px-3 py-2",
             message.type === "success"

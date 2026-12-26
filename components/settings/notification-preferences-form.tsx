@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { refusal } from "@/lib/save";
 import { Check } from "lucide-react";
 import { useState } from "react";
 
@@ -47,10 +48,7 @@ export function NotificationPreferencesForm({
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(
-          (data as { error?: string }).error ?? "Failed to save notification settings",
-        );
+        throw new Error(await refusal("Could not save the notification settings.", res));
       }
 
       setSaveState("saved");
@@ -149,7 +147,11 @@ export function NotificationPreferencesForm({
         />
       </div>
 
-      {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+      {errorMessage && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage}
+        </p>
+      )}
 
       <Button type="submit" disabled={saveState === "saving"}>
         {saveState === "saving" && "Saving..."}

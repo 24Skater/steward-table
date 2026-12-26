@@ -518,46 +518,35 @@ export function CatalogItemsManager({
   async function handleStatusConfirm() {
     if (!pendingStatus) return;
     setIsUpdatingStatus(true);
-    try {
-      const res = await fetch(`/api/catalogs/${catalog.id}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: pendingStatus }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error((body as { error?: string }).error ?? "Failed to update status");
-      }
-      setStatusDialogOpen(false);
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to update status");
-    } finally {
-      setIsUpdatingStatus(false);
-    }
+    const request = fetch(`/api/catalogs/${catalog.id}/status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: pendingStatus }),
+    });
+    const failed = await save("Could not change the catalog's status.", request);
+    setSaveError(failed);
+    // Closed either way: the message cannot be reached from behind an open dialog.
+    setStatusDialogOpen(false);
+    setIsUpdatingStatus(false);
+    if (!failed) router.refresh();
   }
 
   async function handleRemove() {
     if (!removeTarget) return;
     setIsRemoving(true);
-    try {
-      const res = await fetch(`/api/catalogs/${catalog.id}/items?itemId=${removeTarget.itemId}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error((body as { error?: string }).error ?? "Failed to remove item");
-      }
+    const request = fetch(`/api/catalogs/${catalog.id}/items?itemId=${removeTarget.itemId}`, {
+      method: "DELETE",
+    });
+    const failed = await save(`Could not remove ${removeTarget.item.name}.`, request);
+    setSaveError(failed);
+    if (!failed) {
       setCatalog((prev) => ({
         ...prev,
         items: prev.items.filter((ci) => ci.itemId !== removeTarget.itemId),
       }));
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to remove item");
-    } finally {
-      setIsRemoving(false);
-      setRemoveTarget(null);
     }
+    setIsRemoving(false);
+    setRemoveTarget(null);
   }
 
   return (

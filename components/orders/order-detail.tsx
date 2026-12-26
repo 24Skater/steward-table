@@ -14,7 +14,7 @@ import { SaveError } from "@/components/ui/save-error";
 import { Textarea } from "@/components/ui/textarea";
 import type { OrderContact } from "@/lib/orders/order-contact";
 import type { RefundSummary } from "@/lib/payments/refund-summary";
-import { save } from "@/lib/save";
+import { refusal, save } from "@/lib/save";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -237,8 +237,7 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
         ),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setRefundError(data.error ?? "The refund failed. Reload the page and check.");
+        setRefundError(await refusal("The refund was not confirmed.", res));
         setRefundInFlight(false);
         router.refresh();
         return;

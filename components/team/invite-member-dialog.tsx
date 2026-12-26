@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { reasonFor } from "@/lib/save";
 import type { Role } from "@prisma/client";
 import { UserPlus } from "lucide-react";
 import { useState } from "react";
@@ -58,13 +59,13 @@ export function InviteMemberDialog({ open, onOpenChange, onSuccess }: InviteMemb
         body: JSON.stringify({ email: email.trim(), role }),
       });
 
-      const data = (await res.json().catch(() => ({ error: "Unexpected error" }))) as {
+      const data = (await res.json().catch(() => ({}))) as {
         inviteUrl?: string;
         error?: string;
       };
 
       if (!res.ok) {
-        setError(data.error ?? "Failed to send invitation");
+        setError(`Could not send the invitation. ${reasonFor(res.status, data.error)}`);
         return;
       }
 

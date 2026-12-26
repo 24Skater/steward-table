@@ -1,6 +1,7 @@
 "use client";
 
 import { setKitchenCatalogs } from "@/app/(dashboard)/kitchens/actions";
+import { actionFailed } from "@/lib/save";
 import { useState, useTransition } from "react";
 
 interface CatalogOption {
@@ -39,10 +40,11 @@ export function CatalogAssignment({ kitchenId, isDefault, catalogs }: CatalogAss
     setSaved(false);
     startTransition(async () => {
       try {
-        await setKitchenCatalogs(kitchenId, Array.from(selected));
-        setSaved(true);
+        const failed = await setKitchenCatalogs(kitchenId, Array.from(selected));
+        setError(failed);
+        setSaved(!failed);
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : "Something went wrong");
+        setError(actionFailed(e));
       }
     });
   }
@@ -77,7 +79,11 @@ export function CatalogAssignment({ kitchenId, isDefault, catalogs }: CatalogAss
         ))}
       </ul>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
       {saved && <p className="text-sm text-green-600">Saved.</p>}
 
       <button

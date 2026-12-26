@@ -7,29 +7,46 @@ import { checkEntitlement } from "@/lib/platform/entitlements";
 import { can } from "@/lib/rbac/can";
 import { revalidatePath } from "next/cache";
 
+// Production replaces the message of anything a server action throws, so words are returned.
+class Refused extends Error {}
+
+async function answered(action: () => Promise<void>): Promise<string | null> {
+  try {
+    await action();
+    return null;
+  } catch (e: unknown) {
+    if (e instanceof Refused) return e.message;
+    throw e;
+  }
+}
+
 async function requireCatalogEdit() {
   const session = await requireAuth();
   const membership = session.user.memberships?.find((m) => m.status === "ACTIVE");
-  if (!membership) throw new Error("No active membership");
+  if (!membership) throw new Refused("No active membership");
   const result = await can("catalog.edit", {
     userId: session.user.id,
     churchId: membership.churchId,
     roles: membership.roles,
   });
-  if (!result.allowed) throw new Error(result.reason ?? "Forbidden");
+  if (!result.allowed) throw new Refused(result.reason ?? "Forbidden");
   // An action can be posted to any address, so the middleware cannot be the only check.
   const entitlement = await checkEntitlement(membership.churchId, true);
   if (!entitlement.allow) {
-    throw new Error("Your church's account is read-only or has no access to Table.");
+    throw new Refused("Your church's account is read-only or has no access to Table.");
   }
   return membership.churchId;
 }
 
-export async function createKitchen(name: string): Promise<void> {
+export async function createKitchen(name: string): Promise<string | null> {
+  return answered(() => createKitchenOr(name));
+}
+
+async function createKitchenOr(name: string): Promise<void> {
   const churchId = await requireCatalogEdit();
   const trimmed = name.trim();
-  if (!trimmed) throw new Error("Kitchen name is required");
-  if (trimmed.length > 100) throw new Error("Kitchen name must be 100 characters or fewer");
+  if (!trimmed) throw new Refused("Kitchen name is required");
+  if (trimmed.length > 100) throw new Refused("Kitchen name must be 100 characters or fewer");
 
   const existing = await db.kitchen.findMany({
     where: { churchId },
@@ -44,18 +61,22 @@ export async function createKitchen(name: string): Promise<void> {
     await db.kitchen.create({ data: { churchId, name: trimmed, slug } });
   } catch (e: unknown) {
     if (e instanceof Error && e.message.includes("P2002")) {
-      throw new Error("A kitchen with that name already exists");
+      throw new Refused("A kitchen with that name already exists");
     }
     throw e;
   }
   revalidatePath("/kitchens");
 }
 
-export async function renameKitchen(kitchenId: string, name: string): Promise<void> {
+export async function renameKitchen(kitchenId: string, name: string): Promise<string | null> {
+  return answered(() => renameKitchenOr(kitchenId, name));
+}
+
+async function renameKitchenOr(kitchenId: string, name: string): Promise<void> {
   const churchId = await requireCatalogEdit();
   const trimmed = name.trim();
-  if (!trimmed) throw new Error("Kitchen name is required");
-  if (trimmed.length > 100) throw new Error("Kitchen name must be 100 characters or fewer");
+  if (!trimmed) throw new Refused("Kitchen name is required");
+  if (trimmed.length > 100) throw new Refused("Kitchen name must be 100 characters or fewer");
 
   await db.kitchen.updateMany({
     where: { id: kitchenId, churchId },
@@ -64,7 +85,11 @@ export async function renameKitchen(kitchenId: string, name: string): Promise<vo
   revalidatePath("/kitchens");
 }
 
-export async function setDefaultKitchen(kitchenId: string): Promise<void> {
+export async function setDefaultKitchen(kitchenId: string): Promise<string | null> {
+  return answered(() => setDefaultKitchenOr(kitchenId));
+}
+
+async function setDefaultKitchenOr(kitchenId: string): Promise<void> {
   const churchId = await requireCatalogEdit();
   await db.$transaction(async (tx) => {
     await (tx.kitchen.updateMany as PrismaBypass)({
@@ -79,7 +104,11 @@ export async function setDefaultKitchen(kitchenId: string): Promise<void> {
   revalidatePath("/kitchens");
 }
 
-export async function archiveKitchen(kitchenId: string): Promise<void> {
+export async function archiveKitchen(kitchenId: string): Promise<string | null> {
+  return answered(() => archiveKitchenOr(kitchenId));
+}
+
+async function archiveKitchenOr(kitchenId: string): Promise<void> {
   const churchId = await requireCatalogEdit();
 
   await db.$transaction(async (tx) => {
@@ -87,14 +116,14 @@ export async function archiveKitchen(kitchenId: string): Promise<void> {
       where: { id: kitchenId, churchId },
       select: { id: true, isDefault: true },
     });
-    if (!kitchen) throw new Error("Kitchen not found");
-    if (kitchen.isDefault) throw new Error("The default kitchen cannot be archived");
+    if (!kitchen) throw new Refused("Kitchen not found");
+    if (kitchen.isDefault) throw new Refused("The default kitchen cannot be archived");
 
     const defaultKitchen = await (tx.kitchen.findFirst as PrismaBypass)({
       where: { churchId, isDefault: true },
       select: { id: true },
     });
-    if (!defaultKitchen) throw new Error("No default kitchen to reassign catalogs to");
+    if (!defaultKitchen) throw new Refused("No default kitchen to reassign catalogs to");
 
     await (tx.catalog.updateMany as PrismaBypass)({
       where: { churchId, kitchenId: kitchen.id },
@@ -108,14 +137,21 @@ export async function archiveKitchen(kitchenId: string): Promise<void> {
   revalidatePath("/kitchens");
 }
 
-export async function setKitchenCatalogs(kitchenId: string, catalogIds: string[]): Promise<void> {
+export async function setKitchenCatalogs(
+  kitchenId: string,
+  catalogIds: string[],
+): Promise<string | null> {
+  return answered(() => setKitchenCatalogsOr(kitchenId, catalogIds));
+}
+
+async function setKitchenCatalogsOr(kitchenId: string, catalogIds: string[]): Promise<void> {
   const churchId = await requireCatalogEdit();
 
   const kitchen = await db.kitchen.findFirst({
     where: { id: kitchenId, churchId },
     select: { id: true },
   });
-  if (!kitchen) throw new Error("Kitchen not found");
+  if (!kitchen) throw new Refused("Kitchen not found");
 
   await db.$transaction(async (tx) => {
     // Detach catalogs currently on this kitchen that are no longer selected.

@@ -6,6 +6,7 @@ import {
   renameKitchen,
   setDefaultKitchen,
 } from "@/app/(dashboard)/kitchens/actions";
+import { actionFailed } from "@/lib/save";
 import type { Route } from "next";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -27,13 +28,13 @@ export function KitchenManager({ initialKitchens }: KitchenManagerProps) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  function run(action: () => Promise<void>) {
+  function run(action: () => Promise<string | null>) {
     setError(null);
     startTransition(async () => {
       try {
-        await action();
+        setError(await action());
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : "Something went wrong");
+        setError(actionFailed(e));
       }
     });
   }
@@ -47,8 +48,9 @@ export function KitchenManager({ initialKitchens }: KitchenManagerProps) {
           const name = newName.trim();
           if (!name) return;
           run(async () => {
-            await createKitchen(name);
-            setNewName("");
+            const failed = await createKitchen(name);
+            if (!failed) setNewName("");
+            return failed;
           });
         }}
       >
@@ -69,7 +71,11 @@ export function KitchenManager({ initialKitchens }: KitchenManagerProps) {
         </button>
       </form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
 
       <ul className="divide-y rounded-md border">
         {initialKitchens.map((kitchen) => (

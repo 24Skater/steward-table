@@ -1,9 +1,11 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { SaveError } from "@/components/ui/save-error";
 import type { Role } from "@/lib/auth/types";
 import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
 import { ADMIN_UP, STAFF_UP } from "@/lib/rbac/nav";
+import { save } from "@/lib/save";
 import { formatIn } from "@/lib/time/church-time";
 import { Copy, HandCoins, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -55,11 +57,14 @@ function CatalogRow(props: CatalogRowProps) {
   const { catalog, onUpdated, onDeleted, mayFundraise, mayEdit, timeZone } = props;
   const [editOpen, setEditOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleDelete() {
     if (!confirm(`Delete catalog "${catalog.name}"? This cannot be undone.`)) return;
-    const res = await fetch(`/api/catalogs/${catalog.id}`, { method: "DELETE" });
-    if (res.ok) onDeleted(catalog.id);
+    const request = fetch(`/api/catalogs/${catalog.id}`, { method: "DELETE" });
+    const failed = await save(`Could not delete "${catalog.name}".`, request);
+    setError(failed);
+    if (!failed) onDeleted(catalog.id);
   }
 
   async function handleToggleStatus() {
@@ -67,19 +72,18 @@ function CatalogRow(props: CatalogRowProps) {
     const warn = newStatus === "OPEN" && saleHasClosed(catalog.closesAt);
     if (warn && !confirm(`${CLOSED_WARNING}\n\nOpen it anyway?`)) return;
     setToggling(true);
-    try {
-      const res = await fetch(`/api/catalogs/${catalog.id}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      if (res.ok) {
-        const updated = (await res.json()) as { status: string };
-        onUpdated({ ...catalog, status: updated.status, isActive: updated.status === "OPEN" });
-      }
-    } finally {
-      setToggling(false);
+    const request = fetch(`/api/catalogs/${catalog.id}/status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: newStatus }),
+    });
+    const verb = newStatus === "OPEN" ? "open" : "close";
+    const failed = await save(`Could not ${verb} "${catalog.name}".`, request);
+    setError(failed);
+    if (!failed) {
+      onUpdated({ ...catalog, status: newStatus, isActive: newStatus === "OPEN" });
     }
+    setToggling(false);
   }
 
   const statusColor = STATUS_COLORS[catalog.status] ?? STATUS_COLORS.DRAFT;
@@ -142,6 +146,7 @@ function CatalogRow(props: CatalogRowProps) {
         {/* Actions */}
         <td className="py-3 pl-3 pr-4">
           <div className="flex items-center justify-end gap-1">
+            <SaveError message={error} onDismiss={() => setError(null)} />
             {mayEdit && !isArchived && (
               <button
                 type="button"

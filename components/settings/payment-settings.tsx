@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { refusal } from "@/lib/save";
 import { Check, CheckCheck, Copy, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 
@@ -66,8 +67,7 @@ export function PaymentSettings({
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Failed to save payment settings");
+        throw new Error(await refusal("Could not save the payment settings.", res));
       }
 
       const data = (await res.json()) as {
@@ -211,7 +211,11 @@ export function PaymentSettings({
         </p>
       </div>
 
-      {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+      {errorMessage && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage}
+        </p>
+      )}
 
       <Button type="submit" disabled={!isSubmittable}>
         {saveState === "saving" && "Saving..."}

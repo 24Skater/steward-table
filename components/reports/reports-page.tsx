@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
+import { useState } from "react";
 import { MetricCard } from "./metric-card";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -292,34 +294,26 @@ export function ReportsPage({ initialData, churchId, canExport, todayOnly }: Rep
   const [range, setRange] = useState<ReportsRange>("today");
   const [data, setData] = useState<ReportsData>(initialData);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(
-    async (selectedRange: ReportsRange) => {
-      setLoading(true);
-      try {
-        const res = await fetch(`/api/reports?range=${selectedRange}&churchId=${churchId}`);
-        if (res.ok) {
-          const json: ReportsData = await res.json();
-          setData(json);
-        }
-      } finally {
-        setLoading(false);
-      }
-    },
-    [churchId],
-  );
-
-  useEffect(() => {
-    if (range !== "today") {
-      fetchData(range);
-    }
-  }, [range, fetchData]);
-
-  function handleRangeChange(newRange: ReportsRange) {
-    setRange(newRange);
+  /** `range` moves only with its figures, so a failed load leaves the old pair together. */
+  async function handleRangeChange(newRange: ReportsRange) {
+    setError(null);
     if (newRange === "today") {
       setData(initialData);
+      setRange(newRange);
+      return;
     }
+    setLoading(true);
+    const request = fetch(`/api/reports?range=${newRange}&churchId=${churchId}`);
+    const what = `Could not load ${RANGE_LABELS[newRange].toLowerCase()}.`;
+    const failed = await save(what, request);
+    if (failed) setError(failed);
+    else {
+      setData((await (await request).json()) as ReportsData);
+      setRange(newRange);
+    }
+    setLoading(false);
   }
 
   const avgOrderValue =
@@ -334,6 +328,7 @@ export function ReportsPage({ initialData, churchId, canExport, todayOnly }: Rep
     <div
       className={`flex-1 overflow-y-auto bg-slate-50 p-6 ${loading ? "opacity-60 pointer-events-none" : ""}`}
     >
+      <SaveError message={error} onDismiss={() => setError(null)} />
       {/* Range selector + export */}
       <div className="mb-6 flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1 rounded-lg bg-white border border-slate-200 p-1">

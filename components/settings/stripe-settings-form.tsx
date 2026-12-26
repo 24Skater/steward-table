@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { refusal } from "@/lib/save";
 import { Check, CheckCircle, Circle, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 
@@ -134,8 +135,7 @@ export function StripeSettingsForm({
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Failed to save Stripe settings");
+        throw new Error(await refusal("Could not save the Stripe settings.", res));
       }
 
       setHasPublishableKey(true);
@@ -285,7 +285,10 @@ export function StripeSettingsForm({
       </div>
 
       {errorMessage && (
-        <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+        <p
+          role="alert"
+          className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2"
+        >
           {errorMessage}
         </p>
       )}
