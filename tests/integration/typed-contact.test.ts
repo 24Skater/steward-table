@@ -13,6 +13,7 @@ import { POST as guestOrder } from "@/app/api/storefront/orders/route";
 import { matchesSearch } from "@/components/orders/orders-page";
 import { sendOrderNotification, sendStaffNewOrderEmail } from "@/lib/notifications/email";
 import { handleSmsEffect } from "@/lib/notifications/sms";
+import { hashed } from "@/lib/rate-limit";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -264,16 +265,16 @@ describe.skipIf(!process.env.DATABASE_URL)("whose name an order goes by", () => 
     expect(mocks.sms).not.toHaveBeenCalled();
 
     mocks.send.mockClear();
+    const identifier = `limit:to:${hashed(before.email)}`;
+    const counted = () => raw.verificationToken.count({ where: { identifier } });
+    const limited = await counted();
     const cancel = post(`/api/storefront/orders/${byPhone.orderId}/cancel`);
     for (const c of byPhone.res.cookies.getAll()) cancel.cookies.set(c.name, c.value);
     expect((await cancelOrder(cancel, params({ orderId: byPhone.orderId }))).status).toBe(200);
     await settle();
     expect(mailTo(before.email)).toEqual([]);
-    const limited = await raw.verificationToken.count({
-      where: { identifier: `limit:to:${(await import("@/lib/rate-limit")).hashed(before.email)}` },
-    });
-    // The one the order by email used; the cancel by phone used none.
-    expect(limited).toBe(1);
+    // Not an exact count: another test file clears these rows while this one runs.
+    expect(await counted()).toBeLessThanOrEqual(limited);
   });
 
   it("does not show whoever delivers a number stored for somebody else", async () => {
