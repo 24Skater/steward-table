@@ -3,8 +3,10 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SaveError } from "@/components/ui/save-error";
 import { Textarea } from "@/components/ui/textarea";
 import { CLOSED_WARNING, saleHasClosed } from "@/lib/orders/sale-window";
+import { refusal, save } from "@/lib/save";
 import { formatIn, instantOf } from "@/lib/time/church-time";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -99,6 +101,8 @@ export function FundraiserWizard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdCatalogId, setCreatedCatalogId] = useState<string | null>(null);
+  // A saved draft is not on sale until publishing succeeds.
+  const [isLive, setIsLive] = useState(false);
   const [volunteerUrl, setVolunteerUrl] = useState<string | null>(null);
 
   // Form state
@@ -174,7 +178,7 @@ export function FundraiserWizard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ churchId, name: newMinistryName.trim() }),
     });
-    if (!res.ok) throw new Error("Could not create ministry");
+    if (!res.ok) throw new Error(await refusal("Could not create the ministry.", res));
     const ministry = (await res.json()) as Ministry;
     setMinistries((prev) => (prev.some((m) => m.id === ministry.id) ? prev : [...prev, ministry]));
     setMinistryId(ministry.id);
@@ -212,8 +216,7 @@ export function FundraiserWizard({
         }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(data?.error ?? "Failed to save fundraiser");
+        throw new Error(await refusal("Could not save the fundraiser.", res));
       }
       const { catalogId } = (await res.json()) as { catalogId: string };
       setCreatedCatalogId(catalogId);
@@ -230,36 +233,36 @@ export function FundraiserWizard({
     const catalogId = createdCatalogId ?? (await handleSaveDraft());
     if (!catalogId) return;
     setSaving(true);
-    try {
-      const res = await fetch(`/api/catalogs/${catalogId}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "OPEN" }),
-      });
-      if (!res.ok) throw new Error("Failed to publish");
+    setError(null);
+    const request = fetch(`/api/catalogs/${catalogId}/status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "OPEN" }),
+    });
+    const failed = await save("Could not publish. The fundraiser is saved as a draft.", request);
+    setError(failed);
+    if (!failed) {
+      setIsLive(true);
       setOpenSection("publish");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to publish");
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   }
 
   async function handleGenerateVolunteerLink() {
     if (!createdCatalogId) return;
-    const res = await fetch(`/api/fundraisers/${createdCatalogId}/volunteer-links`, {
+    setError(null);
+    const request = fetch(`/api/fundraisers/${createdCatalogId}/volunteer-links`, {
       method: "POST",
     });
-    if (res.ok) {
-      const data = (await res.json()) as { url: string };
-      setVolunteerUrl(data.url);
-    }
+    const failed = await save("Could not make a volunteer link.", request);
+    if (failed) setError(failed);
+    else setVolunteerUrl(((await (await request).json()) as { url: string }).url);
   }
 
   return (
     <div className="mx-auto max-w-2xl space-y-3">
       <h1 className="text-2xl font-bold">New Fundraiser</h1>
-      {error && <div className="rounded-lg bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
+      <SaveError message={error} onDismiss={() => setError(null)} />
 
       <Section
         id="basics"
@@ -530,7 +533,14 @@ export function FundraiserWizard({
             </div>
           ) : (
             <div className="space-y-3 rounded-lg bg-emerald-50 p-4">
-              <p className="font-medium text-emerald-800">Fundraiser is live 🎉</p>
+              <p className="font-medium text-emerald-800">
+                {isLive ? "Fundraiser is live 🎉" : "Saved as a draft. It is not on sale yet."}
+              </p>
+              {!isLive && (
+                <Button disabled={saving} onClick={() => void handlePublish()}>
+                  {saving ? "Publishing…" : "Publish now"}
+                </Button>
+              )}
               <div className="flex gap-2">
                 <Button variant="outline" onClick={() => void handleGenerateVolunteerLink()}>
                   Generate volunteer link

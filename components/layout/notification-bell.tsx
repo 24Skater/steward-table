@@ -1,5 +1,7 @@
 "use client";
 
+import { SaveError } from "@/components/ui/save-error";
+import { save } from "@/lib/save";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, Bell, CheckCircle, ShoppingBag } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -52,6 +54,7 @@ export function NotificationBell() {
   const [_prevUnread, setPrevUnread] = useState(0);
   const [pulsing, setPulsing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   async function fetchNotifications() {
@@ -96,35 +99,19 @@ export function NotificationBell() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  async function markRead(id: string) {
-    try {
-      await fetch("/api/notifications", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      await fetchNotifications();
-    } catch {
-      // silently ignore
-    }
-  }
-
-  async function markAllRead() {
-    try {
-      await fetch("/api/notifications", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ all: true }),
-      });
-      await fetchNotifications();
-    } catch {
-      // silently ignore
-    }
+  async function patch(what: string, body: { id: string } | { all: true }) {
+    const request = fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    setError(await save(what, request));
+    await fetchNotifications();
   }
 
   async function handleNotificationClick(notification: Notification) {
     if (!notification.readAt) {
-      await markRead(notification.id);
+      await patch("Could not mark it as read.", { id: notification.id });
     }
     setOpen(false);
     if (notification.link) {
@@ -137,6 +124,7 @@ export function NotificationBell() {
 
   return (
     <div className="relative" ref={dropdownRef}>
+      <SaveError message={error} onDismiss={() => setError(null)} />
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -166,7 +154,7 @@ export function NotificationBell() {
             {hasUnread && (
               <button
                 type="button"
-                onClick={() => void markAllRead()}
+                onClick={() => void patch("Could not mark them as read.", { all: true })}
                 className="text-xs text-slate-400 hover:text-slate-100 transition-colors"
               >
                 Mark all read

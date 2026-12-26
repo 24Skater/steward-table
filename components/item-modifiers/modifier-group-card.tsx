@@ -1,8 +1,9 @@
 "use client";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SaveError } from "@/components/ui/save-error";
+import { refusal, save } from "@/lib/save";
 import { Check, Plus, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -58,22 +59,17 @@ export function ModifierGroupCard({ binding, itemId }: ModifierGroupCardProps) {
   const [addOptionError, setAddOptionError] = useState<string | null>(null);
 
   const [deletingOptionId, setDeletingOptionId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleDeleteGroup() {
     setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/items/${itemId}/modifier-groups/${binding.id}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? "Failed to remove modifier group");
-      }
-      router.refresh();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to remove modifier group");
-      setIsDeleting(false);
-    }
+    const request = fetch(`/api/items/${itemId}/modifier-groups/${binding.id}`, {
+      method: "DELETE",
+    });
+    const failed = await save(`Could not remove ${modifierGroup.name}.`, request);
+    setError(failed);
+    if (failed) setIsDeleting(false);
+    else router.refresh();
   }
 
   async function handleAddOption() {
@@ -95,8 +91,7 @@ export function ModifierGroupCard({ binding, itemId }: ModifierGroupCardProps) {
       });
 
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? "Failed to add option");
+        throw new Error(await refusal("Could not add the option.", res));
       }
 
       setNewOptionName("");
@@ -112,20 +107,13 @@ export function ModifierGroupCard({ binding, itemId }: ModifierGroupCardProps) {
 
   async function handleDeleteOption(optionId: string) {
     setDeletingOptionId(optionId);
-    try {
-      const res = await fetch(`/api/modifier-groups/${modifierGroup.id}/options/${optionId}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? "Failed to delete option");
-      }
-      router.refresh();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Failed to delete option");
-    } finally {
-      setDeletingOptionId(null);
-    }
+    const request = fetch(`/api/modifier-groups/${modifierGroup.id}/options/${optionId}`, {
+      method: "DELETE",
+    });
+    const failed = await save("Could not delete the option.", request);
+    setError(failed);
+    setDeletingOptionId(null);
+    if (!failed) router.refresh();
   }
 
   function cancelAddOption() {
@@ -137,6 +125,7 @@ export function ModifierGroupCard({ binding, itemId }: ModifierGroupCardProps) {
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white">
+      <SaveError message={error} onDismiss={() => setError(null)} />
       {/* Card header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
         <div className="flex items-center gap-2 min-w-0">
@@ -241,7 +230,11 @@ export function ModifierGroupCard({ binding, itemId }: ModifierGroupCardProps) {
                 <X className="h-3.5 w-3.5" />
               </Button>
             </div>
-            {addOptionError && <p className="text-xs text-red-600">{addOptionError}</p>}
+            {addOptionError && (
+              <p role="alert" className="text-xs text-red-600">
+                {addOptionError}
+              </p>
+            )}
           </div>
         )}
       </div>

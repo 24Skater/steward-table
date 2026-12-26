@@ -132,7 +132,7 @@ describe("a church with no access", () => {
 
   it("cannot change kitchens by posting the action somewhere ungated", async () => {
     hostedChurches({ church: "READ_ONLY" });
-    await expect(createKitchen("Bakery")).rejects.toThrow("read-only");
+    await expect(createKitchen("Bakery")).resolves.toContain("read-only");
     expect(mocks.createKitchen).not.toHaveBeenCalled();
   });
 });

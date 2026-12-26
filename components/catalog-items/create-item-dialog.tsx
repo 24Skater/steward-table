@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { refusal } from "@/lib/save";
 import { cn } from "@/lib/utils";
 import { ImagePlus, Loader2, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -81,8 +82,7 @@ export function CreateItemDialog({
         `/api/upload/presign?contentType=${encodeURIComponent(file.type)}`,
       );
       if (!presignRes.ok) {
-        const body = await presignRes.json().catch(() => ({}));
-        throw new Error((body as { error?: string }).error ?? "Failed to get upload URL");
+        throw new Error(await refusal("Could not upload the image.", presignRes));
       }
       const { uploadUrl, publicUrl } = (await presignRes.json()) as {
         uploadUrl: string;
@@ -150,8 +150,7 @@ export function CreateItemDialog({
       });
 
       if (!itemRes.ok) {
-        const body = await itemRes.json().catch(() => ({}));
-        throw new Error((body as { error?: string }).error ?? "Failed to create item");
+        throw new Error(await refusal("Could not create the item.", itemRes));
       }
 
       const item = (await itemRes.json()) as { id: string };
@@ -164,9 +163,8 @@ export function CreateItemDialog({
       });
 
       if (!catalogRes.ok) {
-        const body = await catalogRes.json().catch(() => ({}));
         throw new Error(
-          (body as { error?: string }).error ?? "Item created but could not be added to catalog",
+          await refusal("The item was created but not added to this catalog.", catalogRes),
         );
       }
 
@@ -361,7 +359,10 @@ export function CreateItemDialog({
           </div>
 
           {error && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+            <p
+              role="alert"
+              className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2"
+            >
               {error}
             </p>
           )}

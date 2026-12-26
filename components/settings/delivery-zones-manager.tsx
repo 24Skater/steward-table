@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { refusal } from "@/lib/save";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -42,8 +43,7 @@ export function DeliveryZonesManager({ initialZones }: DeliveryZonesManagerProps
         method: "DELETE",
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Failed to delete zone");
+        throw new Error(await refusal("Could not delete the zone.", res));
       }
       setZones((prev) => prev.filter((z) => z.id !== id));
     } catch (err) {
@@ -100,8 +100,7 @@ export function DeliveryZonesManager({ initialZones }: DeliveryZonesManagerProps
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error ?? "Failed to create zone");
+        throw new Error(await refusal("Could not add the zone.", res));
       }
 
       const newZone = (await res.json()) as DeliveryZone;
@@ -169,7 +168,11 @@ export function DeliveryZonesManager({ initialZones }: DeliveryZonesManagerProps
         </div>
       )}
 
-      {deleteError && <p className="text-sm text-rose-600">{deleteError}</p>}
+      {deleteError && (
+        <p role="alert" className="text-sm text-rose-600">
+          {deleteError}
+        </p>
+      )}
 
       {/* Add zone form */}
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
@@ -223,7 +226,11 @@ export function DeliveryZonesManager({ initialZones }: DeliveryZonesManagerProps
             </div>
           </div>
 
-          {addError && <p className="text-sm text-rose-600">{addError}</p>}
+          {addError && (
+            <p role="alert" className="text-sm text-rose-600">
+              {addError}
+            </p>
+          )}
 
           <Button type="submit" disabled={adding}>
             {adding ? "Adding…" : "Add zone"}

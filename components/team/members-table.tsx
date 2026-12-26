@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { reasonFor, refusal } from "@/lib/save";
 import type { MembershipStatus, Role } from "@prisma/client";
 import { MoreHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -87,11 +88,11 @@ export function MembersTable({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ roles }),
       });
-      const data = (await res.json().catch(() => ({ error: "Unexpected error" }))) as {
+      const data = (await res.json().catch(() => ({}))) as {
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error ?? "Failed to update role");
+        setError(`Could not change the role. ${reasonFor(res.status, data.error)}`);
         return;
       }
       onRefresh();
@@ -110,10 +111,7 @@ export function MembersTable({
         method: "DELETE",
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({ error: "Unexpected error" }))) as {
-          error?: string;
-        };
-        setError(data.error ?? "Failed to remove member");
+        setError(await refusal("Could not remove the member.", res));
         return;
       }
       onRefresh();

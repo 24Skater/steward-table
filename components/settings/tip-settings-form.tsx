@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { refusal } from "@/lib/save";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
 
@@ -57,8 +58,7 @@ export function TipSettingsForm({ initialEnabled, initialPercentages }: TipSetti
       });
 
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? "Failed to save tip settings");
+        throw new Error(await refusal("Could not save the tip settings.", res));
       }
 
       setSaveState("saved");
@@ -162,7 +162,11 @@ export function TipSettingsForm({ initialEnabled, initialPercentages }: TipSetti
         </div>
       )}
 
-      {errorMessage && <p className="text-sm text-red-600">{errorMessage}</p>}
+      {errorMessage && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage}
+        </p>
+      )}
 
       <Button
         type="submit"
