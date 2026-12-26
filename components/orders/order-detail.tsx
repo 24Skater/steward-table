@@ -172,7 +172,7 @@ export function OrderCustomer({
   const shown = contactFor(customer, [{ metadata: { ...contact } }]);
   const matches =
     shown.name === customer.name &&
-    shown.email === customer.email &&
+    shown.email?.toLowerCase() === customer.email?.toLowerCase() &&
     digits(shown.phone) === digits(customer.phone);
   return (
     <div className="flex flex-col gap-1.5 [overflow-wrap:anywhere]">
