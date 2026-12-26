@@ -129,6 +129,13 @@ const DATE_RANGE_OPTIONS: { label: string; value: DateRange }[] = [
 
 // ── Filter helper ─────────────────────────────────────────────────────────────
 
+/** By number, or by either name: the one typed for the order or the customer's. */
+export function matchesSearch(order: Pick<OrderRowData, "number" | "customer">, search: string) {
+  const term = search.trim().toLowerCase();
+  const names = [order.customer.name, order.customer.storedName];
+  return String(order.number).includes(term) || names.some((n) => n.toLowerCase().includes(term));
+}
+
 function filterOrders(orders: OrderRowData[], tab: FilterTab): OrderRowData[] {
   const now = new Date();
   switch (tab) {
@@ -338,13 +345,7 @@ export function OrdersPage({ orders, churchId, range, drivers = [], timeZone }: 
   const { liveStatusCounts, isLive, flashTab } = useOrdersSse();
 
   const tabFiltered = filterOrders(orders, activeTab);
-  const visible = search.trim()
-    ? tabFiltered.filter(
-        (o) =>
-          String(o.number).includes(search.trim()) ||
-          o.customer.name.toLowerCase().includes(search.trim().toLowerCase()),
-      )
-    : tabFiltered;
+  const visible = search.trim() ? tabFiltered.filter((o) => matchesSearch(o, search)) : tabFiltered;
 
   const selectedOrders = visible.filter((o) => selectedIds.has(o.id));
   const bulkAction = getBulkAction(selectedOrders);

@@ -33,3 +33,20 @@ export function orderContact(typed: {
 export function contactOf(payments: { metadata: Prisma.JsonValue }[] | undefined): OrderContact {
   return Object.assign({}, ...(payments ?? []).map((p) => p.metadata ?? {}));
 }
+
+/**
+ * The name, email and phone an order goes by. With a typed name, only what was typed with it:
+ * the stored email and number may be somebody else's. Older orders have nothing typed.
+ */
+export function contactFor(
+  customer: { name: string; email?: string | null; phone?: string | null },
+  payments: { metadata: Prisma.JsonValue }[] | undefined,
+) {
+  const typed = contactOf(payments);
+  const stored = typed.contactName ? undefined : customer;
+  return {
+    name: typed.contactName ?? customer.name,
+    email: typed.contactEmail ?? stored?.email ?? null,
+    phone: typed.contactPhone ?? stored?.phone ?? null,
+  };
+}

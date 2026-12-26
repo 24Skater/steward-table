@@ -15,7 +15,7 @@ const CreateOrderSchema = z.object({
   catalogId: z.string(),
   channel: z.enum(["PHONE", "IN_PERSON"]),
   fulfillment: z.enum(["PICKUP", "DELIVERY", "DINE_IN"]),
-  customerName: z.string().min(1).max(MAX_TEXT),
+  customerName: z.string().trim().min(1).max(MAX_TEXT),
   customerPhone: z.string().max(MAX_TEXT).optional(),
   customerEmail: z.string().email().optional(),
   items: z

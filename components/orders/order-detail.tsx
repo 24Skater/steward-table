@@ -12,7 +12,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { SaveError } from "@/components/ui/save-error";
 import { Textarea } from "@/components/ui/textarea";
-import type { OrderContact } from "@/lib/orders/order-contact";
+import { type OrderContact, contactFor } from "@/lib/orders/order-contact";
 import type { RefundSummary } from "@/lib/payments/refund-summary";
 import { refusal, save } from "@/lib/save";
 import type { FulfillmentType, OrderStatus } from "@prisma/client";
@@ -160,24 +160,32 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function TypedContact({
+/** Whose order it is: what was typed for it, then the stored customer it was matched to. */
+export function OrderCustomer({
   customer,
   contact,
 }: {
   customer: { name: string; email: string | null; phone: string | null };
   contact: OrderContact;
 }) {
-  const digits = (phone?: string | null) => phone?.replace(/\D/g, "");
-  const typed = [
-    contact.contactName !== customer.name && contact.contactName,
-    contact.contactEmail !== customer.email && contact.contactEmail,
-    digits(contact.contactPhone) !== digits(customer.phone) && contact.contactPhone,
-  ].filter(Boolean);
-  if (typed.length === 0) return null;
+  const digits = (phone: string | null) => phone?.replace(/\D/g, "");
+  const shown = contactFor(customer, [{ metadata: { ...contact } }]);
+  const matches =
+    shown.name === customer.name &&
+    shown.email?.toLowerCase() === customer.email?.toLowerCase() &&
+    digits(shown.phone) === digits(customer.phone);
   return (
-    <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">
-      Typed for this order: {typed.join(", ")}
-    </p>
+    <div className="flex flex-col gap-1.5 [overflow-wrap:anywhere]">
+      <p className="text-sm font-medium text-slate-800">{shown.name}</p>
+      {shown.phone && <p className="text-sm text-slate-600">{shown.phone}</p>}
+      {shown.email && <p className="text-sm text-slate-600">{shown.email}</p>}
+      {!matches && (
+        <p className="text-sm text-slate-600">
+          Customer record:{" "}
+          {[customer.name, customer.phone, customer.email].filter(Boolean).join(", ")}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -458,16 +466,7 @@ export function OrderDetail({ order, auditLogs, drivers, timeZone }: OrderDetail
             {/* Customer */}
             <Card>
               <SectionHeading>Customer</SectionHeading>
-              <div className="flex flex-col gap-1.5">
-                <p className="text-sm font-medium text-slate-800">{order.customer.name}</p>
-                {order.customer.phone && (
-                  <p className="text-sm text-slate-600">{order.customer.phone}</p>
-                )}
-                {order.customer.email && (
-                  <p className="text-sm text-slate-600">{order.customer.email}</p>
-                )}
-                <TypedContact customer={order.customer} contact={order.contact} />
-              </div>
+              <OrderCustomer customer={order.customer} contact={order.contact} />
             </Card>
 
             {/* Fulfillment */}

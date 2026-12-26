@@ -3,6 +3,7 @@ import { OrdersPage } from "@/components/orders";
 import type { DriverOption, OrderRowData } from "@/components/orders";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { startOfDay } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
@@ -73,6 +74,7 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
         customer: {
           select: { name: true },
         },
+        payments: { select: { metadata: true } },
         _count: {
           select: { items: true },
         },
@@ -113,7 +115,10 @@ export default async function OrdersPageRoute({ searchParams }: OrdersPageRouteP
     createdAt: o.createdAt,
     scheduledFor: o.scheduledFor,
     total: o.total,
-    customer: { name: o.customer.name },
+    customer: {
+      name: contactFor(o.customer, o.payments).name,
+      storedName: o.customer.name,
+    },
     _count: { items: o._count.items },
     deliveryInfo: o.deliveryInfo
       ? {

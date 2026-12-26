@@ -23,7 +23,7 @@ export interface OrderRowData {
   createdAt: Date;
   scheduledFor: Date | null;
   total: number;
-  customer: { name: string };
+  customer: { name: string; storedName: string };
   _count: { items: number };
   deliveryInfo?: {
     driverId: string | null;

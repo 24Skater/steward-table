@@ -133,13 +133,11 @@ describe.skipIf(!process.env.DATABASE_URL)("messages to guests", () => {
       return { phone, email };
     }
 
-    it("leaves a typed name out of mail to the stored address", async () => {
+    it("writes nothing to the stored address when the email was left empty", async () => {
       const before = await known();
       await order({ phone: before.phone, customerName: "Sam Typed", paymentMethod: "cash" });
-      await vi.waitFor(() => expect(sentTo(before.email)).toHaveLength(1));
-      const mail = sentTo(before.email)[0]?.[0];
-      expect(mail.html).toContain("Pat Known");
-      expect(JSON.stringify(mail)).not.toContain("Sam Typed");
+      await settle();
+      expect(sentTo(before.email)).toEqual([]);
     });
 
     it.each([

@@ -2,6 +2,8 @@ import { DriverDeliveryDetail } from "@/components/drivers/driver-delivery-detai
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -44,6 +46,7 @@ export default async function DriverOrderPage({ params }: DriverOrderPageProps) 
           status: true,
           notes: true,
           customer: { select: { name: true, phone: true } },
+          payments: { select: { metadata: true } },
           items: {
             select: {
               itemName: true,
@@ -67,6 +70,7 @@ export default async function DriverOrderPage({ params }: DriverOrderPageProps) 
     status: string;
     notes: string | null;
     customer: { name: string; phone: string | null };
+    payments: { metadata: Prisma.JsonValue }[];
     items: Array<{ itemName: string; quantity: number; modifierSnapshot: unknown }>;
   };
 
@@ -74,6 +78,7 @@ export default async function DriverOrderPage({ params }: DriverOrderPageProps) 
     redirect("/d");
   }
 
+  const contact = contactFor(order.customer, order.payments);
   const info = {
     recipientName: deliveryInfo.recipientName as string,
     line1: deliveryInfo.line1 as string,
@@ -112,8 +117,8 @@ export default async function DriverOrderPage({ params }: DriverOrderPageProps) 
         orderId={order.id}
         orderNumber={order.number}
         status={order.status as "READY" | "OUT_FOR_DELIVERY"}
-        customerName={order.customer.name}
-        customerPhone={(deliveryInfo.phone as string) || order.customer.phone}
+        customerName={contact.name}
+        customerPhone={(deliveryInfo.phone as string) || contact.phone}
         recipientName={info.recipientName}
         fullAddress={fullAddress}
         instructions={info.instructions}

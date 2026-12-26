@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth/index";
 import { db } from "@/lib/db";
 import { buildKitchenOrderWhere, getKitchenCatalogIds } from "@/lib/kitchens/scope";
 import { effectQueue } from "@/lib/orders/effect-queue";
+import { contactFor } from "@/lib/orders/order-contact";
 import { transition } from "@/lib/orders/transitions";
 import { can } from "@/lib/rbac/can";
 import type { OrderStatus } from "@prisma/client";
@@ -44,6 +45,7 @@ const ORDER_SELECT = {
   createdAt: true,
   notes: true,
   customer: { select: { name: true } },
+  payments: { select: { metadata: true } },
   items: { select: { id: true, quantity: true, itemName: true, modifierSnapshot: true } },
 } as const;
 
@@ -75,7 +77,7 @@ function shapeOrder(order: RawOrder) {
     fulfillment: order.fulfillment,
     scheduledFor: order.scheduledFor?.toISOString() ?? null,
     createdAt: order.createdAt.toISOString(),
-    customerName: order.customer?.name ?? "Guest",
+    customerName: contactFor(order.customer, order.payments).name,
     notes: order.notes ?? null,
     items: order.items.map((item) => {
       const modifiers = item.modifierSnapshot as Array<{

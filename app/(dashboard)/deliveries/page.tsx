@@ -2,10 +2,11 @@ import { TopBar } from "@/components/layout/top-bar";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { formatIn } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
-import type { FulfillmentType, OrderStatus } from "@prisma/client";
+import type { FulfillmentType, OrderStatus, Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 
 interface DeliveryOrderRow {
@@ -111,6 +112,7 @@ export default async function DeliveriesPage() {
             fulfillment: true,
             scheduledFor: true,
             customer: { select: { name: true, phone: true } },
+            payments: { select: { metadata: true } },
             items: { select: { itemName: true, quantity: true } },
           },
         },
@@ -159,6 +161,7 @@ export default async function DeliveriesPage() {
         fulfillment: FulfillmentType;
         scheduledFor: Date | null;
         customer: { name: string; phone: string | null };
+        payments: { metadata: Prisma.JsonValue }[];
         items: Array<{ itemName: string; quantity: number }>;
       };
     }>,
@@ -175,23 +178,26 @@ export default async function DeliveriesPage() {
     }>,
   ];
 
-  const deliveries: DeliveryOrderRow[] = rawDeliveries.map((d) => ({
-    id: d.order.id,
-    number: d.order.number,
-    status: d.order.status,
-    fulfillment: d.order.fulfillment,
-    scheduledFor: d.order.scheduledFor,
-    customer: { ...d.order.customer, phone: d.phone || d.order.customer.phone },
-    items: d.order.items,
-    deliveryInfo: {
-      recipientName: d.recipientName,
-      line1: d.line1,
-      line2: d.line2,
-      city: d.city,
-      region: d.region,
-      postalCode: d.postalCode,
-    },
-  }));
+  const deliveries: DeliveryOrderRow[] = rawDeliveries.map((d) => {
+    const contact = contactFor(d.order.customer, d.order.payments);
+    return {
+      id: d.order.id,
+      number: d.order.number,
+      status: d.order.status,
+      fulfillment: d.order.fulfillment,
+      scheduledFor: d.order.scheduledFor,
+      customer: { name: contact.name, phone: d.phone || contact.phone },
+      items: d.order.items,
+      deliveryInfo: {
+        recipientName: d.recipientName,
+        line1: d.line1,
+        line2: d.line2,
+        city: d.city,
+        region: d.region,
+        postalCode: d.postalCode,
+      },
+    };
+  });
 
   // Sort: OUT_FOR_DELIVERY first, then READY
   deliveries.sort((a, b) => {

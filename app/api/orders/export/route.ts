@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { can } from "@/lib/rbac/can";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { churchDay, startOfDay, startOfMonth, wallTime } from "@/lib/time/church-time";
@@ -62,6 +63,7 @@ export async function GET(req: NextRequest) {
     where,
     include: {
       customer: { select: { name: true, phone: true, email: true } },
+      payments: { select: { metadata: true } },
       items: {
         select: {
           quantity: true,
@@ -100,13 +102,15 @@ export async function GET(req: NextRequest) {
     // total is stored in cents
     const totalUsd = (order.total / 100).toFixed(2);
 
+    const contact = contactFor(order.customer, order.payments);
+
     rows.push(
       [
         order.number.toString(),
         order.status,
-        order.customer?.name ?? "",
-        order.customer?.email ?? "",
-        order.customer?.phone ?? "",
+        contact.name,
+        contact.email ?? "",
+        contact.phone ?? "",
         order.fulfillment,
         itemSummary,
         totalUsd,

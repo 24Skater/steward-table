@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { contactOf } from "@/lib/orders/order-contact";
+import { contactFor, contactOf } from "@/lib/orders/order-contact";
 import type { SideEffect } from "@/lib/orders/transitions";
 import { sendSms, smsOrderConfirmation, smsOrderReady, smsOutForDelivery } from "@/lib/sms";
 import type { Prisma } from "@prisma/client";
@@ -12,6 +12,7 @@ export interface OrderWithCustomer {
   church: { name: string };
   payments?: { metadata: Prisma.JsonValue }[];
   customer: {
+    name: string;
     phone: string | null;
     smsOptIn: boolean;
   };
@@ -27,7 +28,7 @@ async function fetchOrderWithCustomer(orderId: string): Promise<OrderWithCustome
       churchId: true,
       church: { select: { name: true } },
       payments: { select: { metadata: true } },
-      customer: { select: { phone: true, smsOptIn: true } },
+      customer: { select: { name: true, phone: true, smsOptIn: true } },
     },
     // @ts-expect-error — bypass tenancy for notification reads
     _bypassTenancyCheck: true,
@@ -44,11 +45,11 @@ export async function handleSmsEffect(
   const { customer, number, fulfillment, churchId, church } = resolved;
 
   // To the number typed for this order. Consent stored for another number is not for it.
-  const contact = contactOf(resolved.payments);
-  const to = contact.contactPhone ?? customer.phone;
+  const to = contactFor(customer, resolved.payments).phone;
   const digits = (phone: string | null) => phone?.replace(/\D/g, "");
   const consented = customer.smsOptIn && digits(to) === digits(customer.phone);
-  if (!to || !(contact.smsOptIn || consented)) return;
+  // "call me" is no number, whoever agreed to texts.
+  if (!to || !/\d/.test(to) || !(contactOf(resolved.payments).smsOptIn || consented)) return;
 
   let body: string;
 

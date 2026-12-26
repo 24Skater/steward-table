@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { can } from "@/lib/rbac/can";
 import { formatIn } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
@@ -56,6 +57,7 @@ async function fetchActiveOrders(churchId: string) {
       customer: {
         select: { name: true },
       },
+      payments: { select: { metadata: true } },
       items: {
         select: {
           id: true,
@@ -194,7 +196,9 @@ export default async function KitchenPrintPage() {
 
                   {/* Footer */}
                   <div className="px-3 py-2 border-t border-gray-200">
-                    <p className="text-sm text-gray-600">{order.customer?.name ?? "Guest"}</p>
+                    <p className="text-sm text-gray-600">
+                      {contactFor(order.customer, order.payments).name}
+                    </p>
                     <p className="text-xs text-gray-400 mt-0.5">
                       {fulfillmentLabel(order.fulfillment)} &middot; {displayTime}
                     </p>
