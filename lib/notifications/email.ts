@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { escapeHtml } from "@/lib/html";
-import { contactOf } from "@/lib/orders/order-contact";
+import { contactFor } from "@/lib/orders/order-contact";
 import { appBaseUrl, defaultSenderAddress } from "@/lib/platform-domain";
 import { addressFor } from "@/lib/platform/church-host";
 import { formatIn } from "@/lib/time/church-time";
@@ -124,8 +124,8 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
   });
 
   if (!order) return;
-  const contact = contactOf(order.payments);
-  const to = (contact.contactEmail ?? order.customer?.email)?.trim();
+  const contact = contactFor(order.customer, order.payments);
+  const to = contact.email?.trim();
   // One plain address: "Name <a@b>" would reach a@b and count as somebody else.
   if (!to || !isEmail(to)) return;
 
@@ -144,8 +144,7 @@ export async function sendOrderNotification(orderId: string, status: string): Pr
     churchSlug: order.church.slug,
     churchName: order.church.name,
     customerEmail: to,
-    // The typed name only to the typed address: never a stranger's words to a stored one.
-    customerName: (contact.contactEmail && contact.contactName) || order.customer.name,
+    customerName: contact.name,
     orderNumber: order.number,
     fulfillment: order.fulfillment,
     scheduledFor: order.scheduledFor,
@@ -293,6 +292,7 @@ export async function sendStaffNewOrderEmail(orderId: string): Promise<void> {
     where: { id: orderId },
     include: {
       customer: { select: { name: true, phone: true } },
+      payments: { select: { metadata: true } },
       church: {
         select: {
           id: true,
@@ -337,6 +337,7 @@ export async function sendStaffNewOrderEmail(orderId: string): Promise<void> {
 
   if (staffEmails.length === 0) return;
 
+  const contact = contactFor(order.customer, order.payments);
   const itemList = order.items.map((i) => `${i.quantity}× ${i.itemName}`).join(", ");
   const subject = `New order #${order.number} — ${order.church.name}`;
   const fromAddress = process.env.RESEND_FROM_EMAIL ?? defaultSenderAddress("orders");
@@ -354,7 +355,7 @@ export async function sendStaffNewOrderEmail(orderId: string): Promise<void> {
       <h1 style="font-size: 22px; font-weight: 600; color: #0f172a; margin: 0 0 16px;">New order received</h1>
       <div style="background: #f1f5f9; border-radius: 8px; padding: 16px 20px;">
         <p style="color: #475569; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; margin: 0 0 8px;">Order #${order.number}</p>
-        <p style="color: #0f172a; font-size: 14px; margin: 0 0 4px;"><strong>Customer:</strong> ${escapeHtml(order.customer.name)}${order.customer.phone ? ` · ${escapeHtml(order.customer.phone)}` : ""}</p>
+        <p style="color: #0f172a; font-size: 14px; margin: 0 0 4px;"><strong>Customer:</strong> ${escapeHtml(contact.name)}${contact.phone ? ` · ${escapeHtml(contact.phone)}` : ""}</p>
         <p style="color: #0f172a; font-size: 14px; margin: 0;"><strong>Items:</strong> ${escapeHtml(itemList)}</p>
       </div>
     </div>

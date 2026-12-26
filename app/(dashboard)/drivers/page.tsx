@@ -4,8 +4,9 @@ import { TopBar } from "@/components/layout/top-bar";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { can } from "@/lib/rbac/can";
-import type { OrderStatus } from "@prisma/client";
+import type { OrderStatus, Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 
 // Active statuses for delivery orders shown on this page
@@ -68,6 +69,7 @@ export default async function DriversPageRoute() {
         number: true,
         status: true,
         customer: { select: { name: true } },
+        payments: { select: { metadata: true } },
         deliveryInfo: {
           select: {
             id: true,
@@ -85,6 +87,7 @@ export default async function DriversPageRoute() {
         number: number;
         status: OrderStatus;
         customer: { name: string };
+        payments: { metadata: Prisma.JsonValue }[];
         deliveryInfo: {
           id: string;
           recipientName: string;
@@ -116,7 +119,7 @@ export default async function DriversPageRoute() {
     id: o.id,
     number: o.number,
     status: o.status,
-    customer: { name: o.customer.name },
+    customer: { name: contactFor(o.customer, o.payments).name },
     deliveryInfo: o.deliveryInfo,
   }));
 

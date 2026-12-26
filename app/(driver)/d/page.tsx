@@ -2,8 +2,9 @@ import { DriverHome } from "@/components/drivers/driver-home";
 import { auth } from "@/lib/auth";
 import type { SessionMembership } from "@/lib/auth/types";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { churchZone } from "@/lib/time/church-zone";
-import type { FulfillmentType, OrderStatus } from "@prisma/client";
+import type { FulfillmentType, OrderStatus, Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 
 export interface AssignedDelivery {
@@ -73,6 +74,7 @@ export default async function DriverPage() {
             status: true,
             scheduledFor: true,
             customer: { select: { name: true, phone: true } },
+            payments: { select: { metadata: true } },
             items: { select: { itemName: true, quantity: true } },
           },
         },
@@ -115,6 +117,7 @@ export default async function DriverPage() {
         status: OrderStatus;
         scheduledFor: Date | null;
         customer: { name: string; phone: string | null };
+        payments: { metadata: Prisma.JsonValue }[];
         items: Array<{ itemName: string; quantity: number }>;
       };
     }>,
@@ -133,8 +136,8 @@ export default async function DriverPage() {
       number: d.order.number,
       status: d.order.status as "READY" | "OUT_FOR_DELIVERY",
       scheduledFor: d.order.scheduledFor?.toISOString() ?? null,
-      customerName: d.order.customer.name,
-      customerPhone: d.phone || d.order.customer.phone,
+      customerName: contactFor(d.order.customer, d.order.payments).name,
+      customerPhone: d.phone || contactFor(d.order.customer, d.order.payments).phone,
       items: d.order.items,
       deliveryInfo: {
         recipientName: d.recipientName,

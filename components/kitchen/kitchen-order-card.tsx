@@ -1,5 +1,6 @@
 "use client";
 
+import { escapeHtml } from "@/lib/html";
 import { formatIn } from "@/lib/time/church-time";
 import { useTransition } from "react";
 import type { KitchenOrder } from "./kitchen-display";
@@ -68,14 +69,14 @@ function printOrder(order: KitchenOrder, timeZone: string | null) {
     .map((item) => {
       const modsHtml = Array.isArray(item.modifierSnapshot)
         ? item.modifierSnapshot
-            .flatMap((g) => g.options.map((o) => `<div class="mod">+ ${o.name}</div>`))
+            .flatMap((g) => g.options.map((o) => `<div class="mod">+ ${escapeHtml(o.name)}</div>`))
             .join("")
         : "";
-      return `<div class="item"><strong>${item.quantity}&times; ${item.itemName}</strong>${modsHtml}</div>`;
+      return `<div class="item"><strong>${item.quantity}&times; ${escapeHtml(item.itemName)}</strong>${modsHtml}</div>`;
     })
     .join("");
 
-  const noteHtml = order.notes ? `<div class="note">&#9888; ${order.notes}</div>` : "";
+  const noteHtml = order.notes ? `<div class="note">&#9888; ${escapeHtml(order.notes)}</div>` : "";
 
   win.document.write(`<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Order #${order.number}</title>
@@ -96,7 +97,7 @@ function printOrder(order: KitchenOrder, timeZone: string | null) {
 <h1>#${order.number}</h1>
 <div class="fulfillment">${label}</div>
 <hr>
-<div class="customer">For: <strong>${order.customerName}</strong></div>
+<div class="customer">For: <strong>${escapeHtml(order.customerName)}</strong></div>
 <hr>
 ${itemsHtml}
 ${noteHtml}

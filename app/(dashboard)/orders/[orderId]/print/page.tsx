@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { contactFor } from "@/lib/orders/order-contact";
 import { mayHandleCustomers } from "@/lib/rbac/customer-details";
 import { formatIn } from "@/lib/time/church-time";
 import { churchZone } from "@/lib/time/church-zone";
@@ -88,6 +89,7 @@ export default async function PrintReceiptPage({
             method: true,
             status: true,
             amount: true,
+            metadata: true,
           },
         },
         deliveryInfo: true,
@@ -117,6 +119,7 @@ export default async function PrintReceiptPage({
     );
   }
 
+  const contact = contactFor(order.customer, order.payments);
   const capturedPayment =
     order.payments.find((p) => p.status === "CAPTURED" || p.status === "AUTHORIZED") ??
     order.payments[0];
@@ -328,9 +331,9 @@ export default async function PrintReceiptPage({
           {/* Customer */}
           <div className="customer-block">
             <div className="section-label">Customer</div>
-            <p>{order.customer.name}</p>
-            {order.customer.email && <p>{order.customer.email}</p>}
-            {order.customer.phone && <p>{order.customer.phone}</p>}
+            <p>{contact.name}</p>
+            {contact.email && <p>{contact.email}</p>}
+            {contact.phone && <p>{contact.phone}</p>}
           </div>
 
           {/* Fulfillment type */}
