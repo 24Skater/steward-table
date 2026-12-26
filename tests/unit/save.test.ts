@@ -30,12 +30,16 @@ it.each([
     { error: "User is not an active DRIVER member of this church" },
     "User is not an active DRIVER member of this church.",
   ],
-  [500, { error: "Internal server error" }, "Something went wrong on the server. Try again."],
+  [
+    500,
+    { error: "Internal server error" },
+    "Something went wrong on the server. Reload the page before trying again.",
+  ],
   [403, { error: "No active membership" }, "You do not have permission to do this."],
   [403, { error: "Only an owner can change an owner." }, "Only an owner can change an owner."],
   [422, { error: "Invalid email address" }, "Invalid email address."],
   [502, { error: "Stripe could not be asked." }, "Stripe could not be asked."],
-  [400, undefined, "Something went wrong on the server. Try again."],
+  [400, undefined, "Something went wrong on the server. Reload the page before trying again."],
 ])("turns a %i into plain words", async (status, body, reason) => {
   answer(status, body);
   expect(await said()).toBe(`Could not do it. ${reason}`);
@@ -65,7 +69,7 @@ it.each([
   // What a production build leaves of a thrown server action.
   [
     Object.assign(new Error("An error occurred"), { digest: "1" }),
-    "Something went wrong on the server. Try again.",
+    "Something went wrong on the server. Reload the page before trying again.",
   ],
   // The middleware's own words for a refused action arrive whole.
   [

@@ -1,5 +1,5 @@
 const NO_ANSWER = "No answer from the server. Check your connection and try again.";
-const SERVER_FAILED = "Something went wrong on the server. Try again.";
+const SERVER_FAILED = "Something went wrong on the server. Reload the page before trying again.";
 
 /** Why a change was refused, in words for the person who asked for it. */
 export function reasonFor(status: number, error?: string): string {
